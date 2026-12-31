@@ -1,0 +1,15 @@
+# Ideas
+
+- [ ] **Days**: the history is there (a scan every 5 min). Still to do: recognise places, what is always there, what is new. Ping's `RadioReport` recognises places by their access points: take the idea, not the file.
+- [ ] **Worth a look**: a finder away from its owner that is with you in several places; a new device at home; an unprotected network with the name of a known one.
+- [ ] **Compare the 10-minute scans** (all of the last 8 weeks are kept): what turns up in more than one, on different ways. Only for addresses that do not change.
+- [ ] **Look at one kind of data across all devices**: every maker block, every service, with counts, to find formats that are not decoded yet.
+- [ ] **Crowded channels**: which are taken, by how much (`loadOf`), and by whom (from WiFiAnalyzer).
+- [ ] **Drones**: read number, position and pilot (OpenDroneID); also sent over Wi-Fi.
+- [ ] **Sensors that tell their values**: thermometers and others (Theengs decoder lists over 140).
+- [ ] **Quick Settings tile** to start the 10 minutes without opening the app.
+- [ ] **Classic Bluetooth** (cars, old headphones): needs an active search, so it is not only listening.
+- [ ] **Other senses**: mobile network cells, GPS satellites, magnetic fields, sounds above hearing (measured in memory, never recorded).
+- [ ] **Devices on the own Wi-Fi**: needs the internet permission; ask the user first.
+
+Not possible on the g55: air pressure and UWB (no sensor for them).

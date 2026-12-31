@@ -1,0 +1,62 @@
+# AGENTS.md
+
+android-around shows what the user's phone can hear around it and people cannot: Bluetooth devices and Wi-Fi networks, and what they say about themselves. Kotlin, Compose, Metro look copied from the sibling project android-monitor (which looks inside the phone; this one looks out).
+
+## Rules (decided by the user)
+- Only for the user's moto g55 (Android 16): no compatibility code for others.
+- The repo will be public, so that others can take ideas: no personal details, names of networks or devices, addresses, or raw recordings in it, in commit messages or in test data (all invented).
+- **Never change the sibling project ping-metro, nor remove anything there**: its scanner stays. Only ideas are taken from it.
+- Everything received publicly can be analysed: explained where the meaning is certain, and always shown raw.
+- The user wants to see AirTags: their row is always on the first page, also with none.
+- A scan saves all data of every source, to see movements and distances afterwards. No microphone and no active search have been added.
+- A mode that listens for 10 minutes also with the screen off. Every scan is kept: a new one must never replace another (it did at first, and the user lost one).
+- Historical data: a scan of 30 s every 5 minutes in the background, if switched on (the user chose it over listening all the time).
+- Travelling in time through a scan, as in Ping: playing the last 10 minutes from the first page, and moving between days.
+- The film of a scan is cinematic, clear, and on the full screen; it may use anything in the raw log. 10 minutes play in 2. It was a radar at first: "a lot happening in the outer circle, but nothing meaningful", as outdoors only 0 to 5 of 100 devices are clearly heard. Say things, do not show dots.
+- Metro look, UI in English. As in Monitor: colours only from `Metro`, titles in `Metro.Head`, what stands out in `Metro.Strong`, no bold text.
+
+## Proposed, and not objected to
+- No INTERNET permission. It only listens: never connects to a device or joins a network.
+- Nothing is kept except the 10-minute scans and the history, 8 weeks at most (`KEEP_WEEKS`). Old ones are deleted when the app is next opened or a scan is saved, not by themselves.
+- When a device changes its address it counts as a new one: the app does not guess that both are the same.
+- No label is better than a wrong one. What a finding does not prove is said on its page (`Meaning.doubt`).
+
+## Layout (`android/app/src/main/java/uk/co/ekult/around/`)
+- Plain Kotlin, unit-tested: `Advert` (blocks of an advert, kinds of address), `Decoder` (`Kind`, `Meaning`: what a device is, from all its adverts; `RANK` decides which part wins), `Names` (numbers to makers), `Network` (`Point` is one access point, `Router` probably one box; protection, WPS model, connected devices), `Sight` (`Heard` + meaning; `Disguise`), `Recording` (as received, so a better decoder can read it again).
+- `Scanner`: one scan for whoever needs it (`use`: the screen, the service). Results arrive on the main thread. `Around` is what the pages show, for now and for a recording alike.
+- `Moment` (plain Kotlin, unit-tested): a recording as it was in one step of 10 s (`Around.at`).
+- `Film` (plain Kotlin, unit-tested): a whole recording to be played. `Raw` takes the levels (every 2 s) and the pace from the raw log; who is there in a step is the same as in `Around.at`. Captions (`KeyMoment`) are at least 6 steps apart, to be readable. `FilmTiles` draws a tile for each `Group` of kinds, `TimeScreen` is the player without Android's bars, `MomentScreen` the lists of the moment where it was stopped.
+- `ListenService`: the 10 minutes. Foreground service, wake lock, notification at the end. Saves every minute two files in `files/recordings/`: `<start>-<length>-<devices>.json` (what the pages need: per device the strongest level in each step of 10 s) and `<start>.log.gz` (`RawLog`: everything received, each time, format in its comment; the film reads it).
+- `HistoryService`: the short scans. Stays in the foreground, woken by an exact alarm (`Wake`); gives way to a 10-minute scan. `History` keeps them in `files/history/`; the numbers of a scan are in the name of its file (`Snap`, in the order of `Group`: **do not reorder or add groups** without reading the old names). `Day` (plain Kotlin, unit-tested) and `HistoryScreen` show a day; the list of a scan is the same page as for a 10-minute one.
+- No scans from 0:00 to 7:00 until 7 January 2027 (`PAUSE_UNTIL`): Ping compares its battery use then.
+- `Senses`: during a scan also GPS (not in the short ones; the user chose to save the way, 2026-12-31), satellites, mobile network cells, magnetic field, how the phone is turned.
+- `Route` (plain Kotlin, unit-tested): metres walked, `wentAlong`, rough distances, `trendOf`. `RouteView`: the way without a map, hidden when names are hidden.
+- `HomeScreen`: the first page and the way between pages, a list of texts such as `kind LOST` or `device <address>`. With `recorded <start>` in it, everything is about that recording. `DeviceScreens`, `WifiScreen`, `RadarScreen`, `SettingsScreen`.
+- `Metro`, `Accent`, `Theme`, `Ui`: from Monitor.
+- `tools/scans.py` tells what raw logs contain, in totals only. Copy the logs outside of the repo and delete them afterwards.
+- `tools/disguise.py` makes disguised copies of scans with all their data, for testing (the user asked for it). They are in `recording-test/`, ignored by git, and in a second app on the phone, "Around demo" (`./gradlew assembleDemo`, `uk.co.ekult.around.demo`). Test there; the real scans are only ever read.
+- `tools/lists.py` makes `companies.txt`, `services.txt` and `oui.txt` in the assets. They are not in git (the terms of the Bluetooth SIG do not grant passing them on): run it after cloning.
+
+## Traps
+- **The user may be using the phone.** Before every tap, screen dump or screenshot from the PC, check that Around is in front (`dumpsys window | grep mCurrentFocus`), and stop if not: a dump reads whatever is on the screen.
+- Android's Wi-Fi lists are often only a part, and can leave out even the network in use. The live page keeps what was heard in the last 90 s and adds the network in use (`ownPoint`); a recording is saved as received and `Point.recentAt` fills the gaps.
+- A box often has another name on each band: its row says all of them.
+- The g55 has no 6 GHz Wi-Fi: those networks can never be heard.
+- `uiautomator dump` does not work while the film plays (it waits for the screen to rest): tap by position.
+- **Before a screenshot from the PC**, hide the names: `adb shell am start -n uk.co.ekult.around/.MainActivity --ez hide true`. It can only hide; showing them again is in the menu. Never open an unhidden page from the PC, nor print a recording.
+- Apple's Find My (type 12): 2 bytes long means that the owner was near lately, 25 bytes that it is away. Bits 4 and 5 of the state: 1 AirTag, 2 other tags, 3 AirPods, 0 Apple device (from AirGuard, for the long form). In the short form they are only taken as "probably".
+- Finders use "static" addresses but change them: `changesAnyway`. Do not call them recognisable.
+- The activity code of iPhones (type 10: "screen on", "driving"…, research of 2019) is shown as a number only: on 2026-12-31 its 16 values were about equally frequent, so it seems scrambled.
+- Company 0x0000 (Ericsson on paper) is what careless makers leave there: ignored.
+- Being heard at places far apart does not mean that it went along: a strong sender standing still is heard 100 m before and after it (8 false ones in the first walk). It must be heard strongly at both.
+- With the screen off Android gives nothing to a Bluetooth scan without filters: a recording asks for every type of block (`ALL_BLOCKS`); only messages without any block are lost. Scans until 31 Dec 2026, 16:45 asked for 8 types only.
+- Android turns down Bluetooth scans that run long: the scanner starts again every 6 min. More than 5 starts in 30 s are refused.
+- Android allows 4 Wi-Fi scans in 2 min on screen or with a foreground service: hence every 35 s.
+- Location must be on in the phone, and "precise" for the app, or Android gives no networks.
+- The moto's battery manager stops apps now and then (seen with Ping): a recording is therefore saved every minute.
+- `Router` is a guess: neighbouring addresses. Two boxes of the same kind can be taken for one, and boxes with unrelated addresses for two.
+- "Connected devices" is what the access point says (BSS load), added up over its networks.
+
+## Commands
+- `cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug`, then `adb install -r app/build/outputs/apk/debug/app-debug.apk`
+- `adb logcat -s Around`: start and end of a recording, only with totals.

@@ -1,0 +1,30 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+captures/
+local.properties
+*.apk
+*.aab
+
+# Signing keys and secrets: never commit
+*.jks
+*.keystore
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+*.iml
+.DS_Store
+
+# Public lists, made with tools/lists.py: whether they may be passed on is not clear
+android/app/src/main/assets/companies.txt
+android/app/src/main/assets/services.txt
+android/app/src/main/assets/oui.txt
+
+# What the phone recorded: names and addresses of other people's things
+recording*/
+recording*.json

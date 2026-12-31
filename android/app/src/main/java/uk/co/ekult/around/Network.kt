@@ -1,0 +1,123 @@
+package uk.co.ekult.around
+
+/** One access point as received. [elements]: the blocks of its beacon, by number. */
+data class Point(
+    val ssid: String,
+    val bssid: String,
+    val level: Int,
+    val frequency: Int,
+    /** Of Wi-Fi: 4 is 802.11n, 6 is ax… as people say it. Null if older or unknown. */
+    val generation: Int?,
+    val capabilities: String,
+    val elements: List<Pair<Int, ByteArray>> = emptyList(),
+    /** Only in a recording, as in [Heard]. */
+    val levels: List<Int> = emptyList(),
+    /** The phone uses it. Not kept in a recording. */
+    val inUse: Boolean = false,
+) {
+    val hidden get() = ssid.isEmpty()
+    val band get() = when (frequency) {
+        in 2400..2500 -> "2.4 GHz"
+        in 4900..5924 -> "5 GHz"
+        in 5925..7125 -> "6 GHz"
+        else -> "$frequency MHz"
+    }
+}
+
+enum class Guard(val label: String, val about: String, val weak: Boolean = false) {
+    OPEN("no password", "Anybody can join, and what is sent is not encrypted by the network: others near it can read whatever the apps do not encrypt themselves.", weak = true),
+    OPEN_ENCRYPTED("no password, but encrypted", "Anybody can join, but others cannot read along."),
+    OLD("old protection", "WEP or the first WPA: both can be broken with common tools.", weak = true),
+    PASSWORD("password", "WPA2: fine with a long password."),
+    NEW_PASSWORD("password, newest kind", "WPA3: the password cannot be guessed from what is heard outside."),
+    PERSONAL("each user has an own login", "As in companies, universities or with mobile providers."),
+}
+
+fun guardOf(capabilities: String): Guard = when {
+    "EAP" in capabilities -> Guard.PERSONAL
+    "OWE_TRANSITION" in capabilities -> Guard.OPEN
+    "OWE" in capabilities -> Guard.OPEN_ENCRYPTED
+    "SAE" in capabilities -> Guard.NEW_PASSWORD
+    "WPA2" in capabilities || "RSN" in capabilities -> Guard.PASSWORD
+    "WPA" in capabilities || "WEP" in capabilities -> Guard.OLD
+    else -> Guard.OPEN
+}
+
+/** What the box tells about itself to help with pairing (WPS). */
+data class Box(val maker: String?, val model: String?, val number: String?, val name: String?) {
+    /** Many leave the fields filled with nothing useful. */
+    val title get() = listOfNotNull(maker, model, number.takeIf { it != model }).distinct().joinToString(" ").ifEmpty { null }
+}
+
+private val WPS = "0050f204".unhex()
+private val EMPTY = setOf("", "0", "1", "123456", "none", "unknown", "null", "n/a")
+
+fun boxOf(point: Point): Box? {
+    val data = point.elements.firstOrNull { (id, bytes) -> id == 221 && bytes.size > 4 && bytes.copyOf(4).contentEquals(WPS) }?.second ?: return null
+    val texts = HashMap<Int, String>()
+    var at = 4
+    while (at + 4 <= data.size) {
+        val type = data.high(at)
+        val length = data.high(at + 2)
+        if (at + 4 + length > data.size) break
+        if (type in setOf(0x1011, 0x1021, 0x1023, 0x1024)) {
+            data.copyOfRange(at + 4, at + 4 + length).decodeToString().trim('\u0000', ' ').takeIf { it.lowercase() !in EMPTY }?.let { texts[type] = it }
+        }
+        at += 4 + length
+    }
+    if (texts.isEmpty()) return null
+    return Box(texts[0x1021], texts[0x1023], texts[0x1024], texts[0x1011])
+}
+
+/** How many devices are connected, and how much of the time the channel is taken (percent). */
+data class Load(val devices: Int, val busy: Int) {
+    val traffic get() = if (busy < 30) Traffic.FREE else if (busy <= 60) Traffic.BUSY else Traffic.CROWDED
+}
+
+/** How it feels to share a channel that is in use so much: usual rules of thumb, not a standard. */
+enum class Traffic(val label: String, val about: String) {
+    FREE("free", "Plenty of room."),
+    BUSY("busy", "Normal, and usually fine."),
+    CROWDED("crowded", "It can get slow, with delays in calls and games."),
+}
+
+fun loadOf(point: Point): Load? = point.elements.firstOrNull { it.first == 11 && it.second.size >= 3 }?.second
+    ?.let { Load(it.short(0), it.at(2)!! * 100 / 255) }
+
+fun countryOf(point: Point): String? = point.elements.firstOrNull { it.first == 7 && it.second.size >= 2 }?.second
+    ?.copyOf(2)?.decodeToString()?.takeIf { code -> code.all { it in 'A'..'Z' } }
+
+/** What is probably one box: it sends each of its networks, on each band, as if it were another. */
+class Router(val points: List<Point>) {
+    val nearest = points.maxBy { it.level }
+    val names = points.sortedByDescending { it.level }.map { it.ssid }.filter { it.isNotEmpty() }.distinct()
+    val guard = points.map { guardOf(it.capabilities) }.minBy { it.ordinal }
+    val box = points.firstNotNullOfOrNull(::boxOf)
+    val hidden = points.count { it.hidden }
+    val inUse = points.any { it.inUse }
+
+    /** By network, without counting one twice that several points of the box report. */
+    val devices = points.mapNotNull { loadOf(it)?.devices }.takeIf { it.isNotEmpty() }?.sum()
+    /** The band and how much its channel is in use, for each channel that tells it. */
+    val channels = points.sortedBy { it.frequency }.groupBy { it.frequency }.values
+        .mapNotNull { same -> same.mapNotNull(::loadOf).maxByOrNull { it.busy }?.let { same.first().band to it } }
+    val id = nearest.bssid
+}
+
+/** Addresses of one box are neighbours: the middle is the same, the end close, and the first byte may differ. */
+fun routersOf(points: List<Point>): List<Router> {
+    class Parsed(val point: Point, val middle: String, val end: Int)
+    return points.mapNotNull { p ->
+        val bytes = p.bssid.split(":")
+        if (bytes.size == 6) Parsed(p, bytes.subList(1, 5).joinToString("").lowercase(), bytes[5].toInt(16)) else null
+    }.groupBy { it.middle }.values.flatMap { same ->
+        val groups = ArrayList<MutableList<Parsed>>()
+        for (one in same.sortedBy { it.end }) {
+            val last = groups.lastOrNull()
+            if (last != null && one.end - last.first().end < 16) last += one else groups += mutableListOf(one)
+        }
+        groups
+    }.map { group -> Router(group.map { it.point }) }.sortedByDescending { it.nearest.level }
+}
+
+private fun ByteArray.high(at: Int) = (at(at)!! shl 8) or at(at + 1)!!
