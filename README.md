@@ -2,15 +2,38 @@
 
 What your phone can hear around it, and you cannot: the Bluetooth devices and Wi-Fi networks near you, and what they tell everybody about themselves, explained in plain sentences with the raw bytes below.
 
+<img src="docs/history.png" width="270" alt="A day of the history: a tile for each kind of device, and a bar for every five minutes. The data in the picture is invented.">
+
+*A day of the history, with invented data.*
+
+## What it shows
+
 - **AirTags and other finders**, and whether their owner is near.
 - **Who can be recognised again**: devices that say their name or never change their address.
-- **Wi-Fi boxes**: protection, make and model, how many devices are connected.
-- **Radar**, and **10 minutes of listening with the screen off**: played back moment by moment, with the way you walked, rough distances and what went along with you. Everything received is saved on the phone for your own analysis (`RawLog.kt` describes the format).
+- **Wi-Fi boxes**: protection, make and model, how many devices are connected, and a traffic light for how much of the time the channel is in use.
+- **10 minutes of listening**, also with the screen off. Afterwards it plays as a film of two minutes: how many of each kind were around, what was nearest, and what happened when. With the way you walked, and what went along with you.
 - **History**, if you switch it on: a scan of 30 seconds every 5 minutes in the background, and whole days to play and look back at.
 
-It only listens. It has no internet permission, never connects to anything, and says what its findings do not prove. Kotlin and Compose, in the style of Windows Phone. Made for one phone (moto g55, Android 16) and not tested on others.
+## Privacy
+
+- It **only listens**: it never connects to a device and never joins a network.
+- It has **no internet permission**, so nothing can leave the phone.
+- Nothing is saved unless you ask for 10 minutes or switch on the history. That stays on the phone and is deleted after 8 weeks, when the app is next opened or used.
+- The scans hold names and addresses of other people's things, and the 10-minute ones also your position. Treat them with care, and mind the law where you live. Names can be hidden, to show the screen to others.
+
+It uses the Bluetooth and location permissions, because Android asks for them to scan. The history also asks for an exception from battery saving, to run on time, and for the location "all the time", to go on after a restart. Both can be refused.
+
+## What it cannot do
+
+- Distances are rough guesses from the signal, and a direction is never known.
+- Phones change their address every few minutes, so one device can count several times.
+- An AirTag with its owner near says almost nothing: those are only "probable".
+- Android often gives only a part of the networks, and none without location switched on.
+- Made for one phone (moto g55, Android 16) and not tested on others. The battery use of the history is not measured yet.
 
 ## Build
+
+You need the Android SDK (its path in `android/local.properties`), a JDK (set `org.gradle.java.home` in `android/gradle.properties` to yours) and Python 3.
 
 ```
 python3 tools/lists.py   # downloads the public lists of makers; without them no maker has a name
@@ -18,7 +41,14 @@ cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-It needs the Android SDK (`android/local.properties`) and a JDK: change `org.gradle.java.home` in `android/gradle.properties` to yours.
+Kotlin and Compose, in the style of Windows Phone. `AGENTS.md` describes how the code is laid out, and the traps found on the way; `IDEAS.md` what is still to do.
+
+## Your own analysis
+
+Each scan also has a log of everything received; `RawLog.kt` describes its format. The commands are in the scripts:
+
+- `tools/scans.py` counts what is in the logs, without names, addresses or positions.
+- `tools/disguise.py` makes copies with invented names, scrambled addresses and a moved route, for testing. `./gradlew assembleDemo` builds a second app for them, next to the real one. The copies still come from a real walk: do not publish them.
 
 ## Where the knowledge comes from
 
@@ -31,3 +61,7 @@ No code was copied from these projects, only facts about formats and ideas:
 - Numbers of companies and services: [Bluetooth SIG](https://www.bluetooth.com/specifications/assigned-numbers/). Makers of network cards: [IEEE](https://standards-oui.ieee.org/).
 
 Font: Selawik (Microsoft). Licences in `android/app/src/main/assets/licenses`.
+
+## Licence
+
+None has been chosen yet: you are welcome to read it and take ideas, but there is no permission to reuse the code so far.
