@@ -29,7 +29,7 @@ android-around shows what the user's phone can hear around it and people cannot:
 - `ListenService`: the 10 minutes. Foreground service, wake lock, notification at the end. Saves every minute two files in `files/recordings/`: `<start>-<length>-<devices>.json` (what the pages need: per device the strongest level in each step of 10 s) and `<start>.log.gz` (`RawLog`: everything received, each time, format in its comment; the film reads it).
 - `HistoryService`: the short scans. Stays in the foreground, woken by an exact alarm (`Wake`); gives way to a 10-minute scan. `History` keeps them in `files/history/`; the numbers of a scan are in the name of its file (`Snap`, in the order of `Group`: **do not reorder or add groups** without reading the old names). `Day` (plain Kotlin, unit-tested) and `HistoryScreen` show a day; the list of a scan is the same page as for a 10-minute one.
 - No scans from 0:00 to 7:00 until 7 January 2027 (`PAUSE_UNTIL`): Ping compares its battery use then.
-- `Senses`: during a scan also GPS (not in the short ones; the user chose to save the way, 2026-12-31), satellites, mobile network cells, magnetic field, how the phone is turned.
+- `Senses`: during a scan also GPS (not in the short ones; the user chose to save the way), satellites, mobile network cells, magnetic field, how the phone is turned.
 - `Route` (plain Kotlin, unit-tested): metres walked, `wentAlong`, rough distances, `trendOf`. `RouteView`: the way without a map, hidden when names are hidden.
 - `HomeScreen`: the first page and the way between pages, a list of texts such as `kind LOST` or `device <address>`. With `recorded <start>` in it, everything is about that recording. `DeviceScreens`, `WifiScreen`, `RadarScreen`, `SettingsScreen`.
 - `Metro`, `Accent`, `Theme`, `Ui`: from Monitor.
@@ -46,10 +46,10 @@ android-around shows what the user's phone can hear around it and people cannot:
 - **Before a screenshot from the PC**, hide the names: `adb shell am start -n uk.co.ekult.around/.MainActivity --ez hide true`. It can only hide; showing them again is in the menu. Never open an unhidden page from the PC, nor print a recording.
 - Apple's Find My (type 12): 2 bytes long means that the owner was near lately, 25 bytes that it is away. Bits 4 and 5 of the state: 1 AirTag, 2 other tags, 3 AirPods, 0 Apple device (from AirGuard, for the long form). In the short form they are only taken as "probably".
 - Finders use "static" addresses but change them: `changesAnyway`. Do not call them recognisable.
-- The activity code of iPhones (type 10: "screen on", "driving"…, research of 2019) is shown as a number only: on 2026-12-31 its 16 values were about equally frequent, so it seems scrambled.
+- The activity code of iPhones (type 10: "screen on", "driving"…, research of 2019) is shown as a number only: in our own scans its 16 values were about equally frequent, so it seems scrambled.
 - Company 0x0000 (Ericsson on paper) is what careless makers leave there: ignored.
 - Being heard at places far apart does not mean that it went along: a strong sender standing still is heard 100 m before and after it (8 false ones in the first walk). It must be heard strongly at both.
-- With the screen off Android gives nothing to a Bluetooth scan without filters: a recording asks for every type of block (`ALL_BLOCKS`); only messages without any block are lost. Scans until 31 Dec 2026, 16:45 asked for 8 types only.
+- With the screen off Android gives nothing to a Bluetooth scan without filters: a recording asks for every type of block (`ALL_BLOCKS`); only messages without any block are lost. The oldest scans asked for 8 types only.
 - Android turns down Bluetooth scans that run long: the scanner starts again every 6 min. More than 5 starts in 30 s are refused.
 - Android allows 4 Wi-Fi scans in 2 min on screen or with a foreground service: hence every 35 s.
 - Location must be on in the phone, and "precise" for the app, or Android gives no networks.

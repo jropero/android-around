@@ -64,4 +64,4 @@ Font: Selawik (Microsoft). Licences in `android/app/src/main/assets/licenses`.
 
 ## Licence
 
-None has been chosen yet: you are welcome to read it and take ideas, but there is no permission to reuse the code so far.
+[MIT](LICENSE). The font and the icons have their own licences, in `android/app/src/main/assets/licenses`.

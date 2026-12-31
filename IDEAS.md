@@ -23,7 +23,3 @@ Not possible on the g55: air pressure and UWB (no sensor for them).
 - [ ] Moving between days in the film of a scan.
 - [ ] Something that really goes along (a second Bluetooth device carried on a walk) being found by `wentAlong`.
 - [ ] The page that asks for permissions.
-
-## Before the repo is public
-- [ ] Choose a licence: there is none so far.
-- [ ] Look through `AGENTS.md` for dates and times that say when the user was out.
