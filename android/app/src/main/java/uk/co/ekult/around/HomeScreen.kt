@@ -47,6 +47,7 @@ private const val AIRTAGS = "airtags"
 private const val KNOWN = "known"
 private const val RADAR = "radar"
 private const val WIFI = "wifi"
+private const val USE = "use"
 private const val SETTINGS = "settings"
 private const val RECORDINGS = "recordings"
 /** Followed by its start. */
@@ -121,6 +122,7 @@ fun HomeScreen() {
             page == MOMENT -> MomentScreen(whole, around, chosen, step) { Found(around, open) }
             page == RADAR -> RadarScreen(around) { open("device $it") }
             page == WIFI -> WifiScreen(around) { open("router $it") }
+            page == USE -> UseScreen(around) { open("router $it") }
             page == SETTINGS -> SettingsScreen()
             page == AIRTAGS -> ListScreen(
                 "AirTags", "An AirTag away from its owner says what it is. With its owner near it says almost nothing, so those are only probable. Its address changes, so the same one may come back as another.",
@@ -163,6 +165,7 @@ private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(p
     KNOWN -> "can be recognised"
     AIRTAGS -> "AirTags"
     WIFI -> "networks"
+    USE -> "Wi-Fi in use"
     HOME -> "now"
     ALWAYS -> "all the time"
     TIME -> "travel in time"
@@ -225,7 +228,10 @@ private fun Found(around: Around, open: (String) -> Unit) {
         ) { open(KNOWN) }
     }
     // Scans until 31 Dec 2026 do not say when each network was heard.
-    if (!around.moment || around.wifiAt != null) WifiRow(around) { open(WIFI) }
+    if (!around.moment || around.wifiAt != null) {
+        WifiRow(around) { open(WIFI) }
+        if (around.points.isNotEmpty()) OpenRow("Wi-Fi in use", listOf(Say("how busy each one is, the most used first", quiet = true))) { open(USE) }
+    }
     if (kinds.isNotEmpty()) Small("bluetooth, by kind")
     kinds.forEach { (kind, sights) ->
         val examples = sights.sortedByDescending { it.level }.map { it.title }.distinct()

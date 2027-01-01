@@ -101,8 +101,15 @@ class Router(val points: List<Point>) {
     /** The band and how much its channel is in use, for each channel that tells it. */
     val channels = points.sortedBy { it.frequency }.groupBy { it.frequency }.values
         .mapNotNull { same -> same.mapNotNull(::loadOf).maxByOrNull { it.busy }?.let { same.first().band to it } }
+    /** The same with one for each band: the busiest of its channels. */
+    val bands = channels.groupBy { it.first }.map { (band, same) -> band to same.map { it.second }.maxBy { it.busy } }
+    /** Percent, of its busiest channel. Null if it does not tell. */
+    val use = bands.maxOfOrNull { it.second.busy }
     val id = nearest.bssid
 }
+
+/** The most used channel first, those that do not tell it last; the nearest first among equals. */
+fun byUse(routers: List<Router>) = routers.sortedWith(compareBy({ -(it.use ?: -1) }, { -it.nearest.level }))
 
 /** Addresses of one box are neighbours: the middle is the same, the end close, and the first byte may differ. */
 fun routersOf(points: List<Point>): List<Router> {

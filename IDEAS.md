@@ -18,7 +18,6 @@ Not possible on the g55: air pressure and UWB (no sensor for them).
 - [ ] What the history costs in battery, and whether its scans stay on time off the charger (gaps in the bars of a day).
 - [ ] The history going on by itself after the phone restarts.
 - [ ] The history at night, from 8 January 2027 on: until then it pauses from 0:00 to 7:00 (`PAUSE_UNTIL`), which can be removed afterwards.
-- [ ] The traffic light of a Wi-Fi channel, on screen.
 - [ ] The picture of the way walked, on screen: it is hidden while names are hidden. The demo app can show it with a disguised walk.
 - [ ] Moving between days in the film of a scan.
 - [ ] Something that really goes along (a second Bluetooth device carried on a walk) being found by `wentAlong`.

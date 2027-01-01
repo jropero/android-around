@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -21,7 +23,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +59,32 @@ fun WifiScreen(around: Around, onOpen: (String) -> Unit) {
                     Say(nearness(router.nearest.level), quiet = true),
                 ),
             ) { onOpen(router.id) }
+        }
+    }
+}
+
+/** One line for each box, with the light of each of its bands. */
+@Composable
+fun UseScreen(around: Around, onOpen: (String) -> Unit) {
+    val routers = remember(around.points) { byUse(routersOf(around.points)) }
+    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Title("Wi-Fi in use") }
+        item { Small("How much of the time the channel of each one is in use, by itself and by others nearby. Most used first: with two bands, the busier one counts.") }
+        if (around.wifiAt == null) item { Body("Listening…") }
+        items(routers, { it.id }) { router ->
+            Row(Modifier.fillMaxWidth().tap { onOpen(router.id) }.heightIn(min = 48.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Text(router.names.joinToString(" / ").ifEmpty { "hidden network" }, Modifier.weight(1f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                router.bands.forEach { (band, load) ->
+                    Row(Modifier.clearAndSetSemantics { contentDescription = "$band: ${load.busy}% in use, ${load.traffic.label}" }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        Lights(load.traffic, Modifier.size(14.dp, 38.dp))
+                        Column {
+                            Text("${load.busy}%", fontSize = 18.sp, lineHeight = 21.sp)
+                            Text(band, fontSize = 12.sp, lineHeight = 15.sp, color = Metro.Muted)
+                        }
+                    }
+                }
+                if (router.use == null) Small("does not say")
+            }
         }
     }
 }
@@ -118,23 +150,26 @@ fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
 /** The word says the same as the colour, for those who do not see it. */
 @Composable
 private fun TrafficLight(band: String, load: Load) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-    Canvas(Modifier.size(28.dp, 76.dp)) {
-        drawRect(Color.Black)
-        Traffic.entries.reversed().forEachIndexed { i, one ->
-            val color = when (one) {
-                Traffic.FREE -> Accent.GREEN.color
-                Traffic.BUSY -> Metro.Amber
-                Traffic.CROWDED -> Metro.Red
-            }
-            drawCircle(color, 9.dp.toPx(), Offset(size.width / 2, size.height * (2 * i + 1) / 6), if (one == load.traffic) 1f else 0.2f)
-        }
-        // On black its housing would not be seen.
-        drawRect(Metro.Faint, style = Stroke(1.dp.toPx()))
-    }
+    Lights(load.traffic, Modifier.size(28.dp, 76.dp))
     Column {
         Body("$band channel: ${load.busy}% in use, ${load.traffic.label}")
         Small(load.traffic.about)
     }
+}
+
+@Composable
+private fun Lights(traffic: Traffic, modifier: Modifier) = Canvas(modifier) {
+    drawRect(Color.Black)
+    Traffic.entries.reversed().forEachIndexed { i, one ->
+        val color = when (one) {
+            Traffic.FREE -> Accent.GREEN.color
+            Traffic.BUSY -> Metro.Amber
+            Traffic.CROWDED -> Metro.Red
+        }
+        drawCircle(color, size.width * 0.32f, Offset(size.width / 2, size.height * (2 * i + 1) / 6), if (one == traffic) 1f else 0.2f)
+    }
+    // On black its housing would not be seen.
+    drawRect(Metro.Faint, style = Stroke(1.dp.toPx()))
 }
 
 private fun cardMaker(context: android.content.Context, router: Router): String? {

@@ -5,11 +5,19 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -30,13 +37,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private const val LABELS = 9
 private const val MOVE_MS = 240
 
 private enum class Dot(val label: String, val kinds: Set<Kind>) {
@@ -77,9 +84,29 @@ private class Move(val before: Map<String, Sight>, val now: List<Sight>) {
 }
 
 @Composable
-fun RadarScreen(around: Around, onOpen: (String) -> Unit) = Page {
-    Title("radar")
-    Radar(around, onOpen)
+fun RadarScreen(around: Around, onOpen: (String) -> Unit) {
+    val sights = remember(around.sights) { byDistance(around.sights) }
+    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp)) {
+        item { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { Title("radar"); Radar(around, onOpen); Heading("nearest first") } }
+        items(sights, { it.id }) { sight -> DeviceLine(sight) { onOpen(sight.id) } }
+    }
+}
+
+/** By what the line says, so that the order never contradicts it; equal ones keep their places. */
+internal fun byDistance(sights: List<Sight>) =
+    sights.sortedWith(compareBy({ roughMetres(it.level).last }, { -((it.level + 200) / 5) }, { it.first }, { it.id }))
+
+/** Name, type and distance on one line. Without a name, the type stands for it. */
+@Composable
+private fun DeviceLine(sight: Sight, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 48.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+) {
+    Canvas(Modifier.size(12.dp)) { drawCircle(colorOf(sight)) }
+    Text(sight.title, Modifier.weight(1f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (sight.name != null && sight.meaning.kind != Kind.SILENT) {
+        Text(sight.meaning.title, Modifier.weight(0.8f), fontSize = 16.sp, color = Metro.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    Text(distanceText(sight.level).removePrefix("about "), fontSize = 16.sp, color = Metro.Muted, maxLines = 1)
 }
 
 /** The dots, their legend, and the one that was tapped. */
@@ -90,8 +117,8 @@ fun Radar(around: Around, onOpen: (String) -> Unit) {
     val last = remember { arrayOf<List<Sight>>(emptyList()) }
     val move = remember(around.sights) { Move(last[0].associateBy { it.id }, around.sights).also { last[0] = around.sights } }
     LaunchedEffect(move) { move.progress.animateTo(1f, tween(MOVE_MS)) }
-    val measurer = rememberTextMeasurer(cacheSize = 64)
-    val style = LocalTextStyle.current.copy(fontSize = 15.sp, color = Metro.Ink)
+    val measurer = rememberTextMeasurer(cacheSize = 256)
+    val style = LocalTextStyle.current.copy(fontSize = 12.sp, color = Metro.Ink)
     Canvas(
         Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = "Radar with ${around.sights.size} devices" }
             .pointerInput(Unit) {
@@ -118,20 +145,14 @@ fun Radar(around: Around, onOpen: (String) -> Unit) {
             drawCircle(Dot.of(sight).color, half, at, alpha)
             if (sight.id == picked) drawCircle(Metro.Ink, half + 6.dp.toPx(), at, alpha, Stroke(2.dp.toPx()))
         }
-        // Names only where they fit.
-        val taken = ArrayList<Rect>()
-        move.now.filter { it.name != null || it.id == picked || it.meaning.airTag }
-            .sortedWith(compareBy({ it.id != picked }, { !it.meaning.airTag }, { -it.level })).forEach { sight ->
-                if (taken.size >= LABELS) return@forEach
+        // All names, also on top of each other (the user asked for it): the nearest are drawn last. Without anything to say, no label.
+        move.now.filter { it.name != null || it.meaning.kind != Kind.SILENT || it.id == picked }
+            .sortedWith(compareBy({ it.id == picked }, { it.level })).forEach { sight ->
                 val text = measurer.measure(if (sight.meaning.airTag) "AirTag" else sight.title.take(18), style, maxLines = 1)
                 val dot = spot(sight, size)
                 val left = (dot.x - text.size.width / 2).coerceIn(0f, size.width - text.size.width)
-                val top = (dot.y + 8.dp.toPx()).coerceAtMost(size.height - text.size.height)
-                val box = Rect(Offset(left, top), Size(text.size.width.toFloat(), text.size.height.toFloat()))
-                if (taken.none { it.overlaps(box) }) {
-                    taken += box
-                    drawText(text, topLeft = box.topLeft)
-                }
+                val top = (dot.y + 6.dp.toPx()).coerceAtMost(size.height - text.size.height)
+                drawText(text, topLeft = Offset(left, top))
             }
     }
     val counts = around.sights.groupingBy(Dot::of).eachCount()
@@ -149,6 +170,6 @@ fun Radar(around: Around, onOpen: (String) -> Unit) {
     } else if (picked != null && around.moment) {
         Small("The one you tapped is not heard at this moment.")
     } else {
-        Small("Tap a dot to see what it is. Closer to the middle is a stronger signal. The direction is not known: each device just gets its own. Large dots can be recognised again.")
+        Small("Tap a dot for more about it. Closer to the middle is a stronger signal. The direction is not known: each device just gets its own. Large dots can be recognised again.")
     }
 }

@@ -47,6 +47,18 @@ class NetworkTest {
         assertEquals(listOf(50), box.channels.map { it.second.busy })
     }
 
+    @Test fun mostUsedFirst() {
+        fun box(bssid: String, level: Int, vararg busy: Pair<Int, String>) =
+            Router(busy.map { (mhz, hex) -> point(bssid, level = level, elements = arrayOf(11 to "0100 $hex 0000")).copy(frequency = mhz) }.ifEmpty { listOf(point(bssid, level = level)) })
+        val silent = box("00:11:22:33:44:50", -30)
+        val idle = box("00:11:22:33:45:50", -40, 2437 to "00")
+        // Two channels of one band: the busier one. The other band has its own light.
+        val both = box("00:11:22:33:46:50", -80, 2437 to "40", 5180 to "20", 5500 to "80")
+        val near = box("00:11:22:33:47:50", -50, 2437 to "80")
+        assertEquals(listOf("2.4 GHz" to 25, "5 GHz" to 50), both.bands.map { it.first to it.second.busy })
+        assertEquals(listOf(near, both, idle, silent), byUse(listOf(silent, idle, both, near)))
+    }
+
     @Test fun oneBoxWithSeveralNetworks() {
         val routers = routersOf(
             listOf(
