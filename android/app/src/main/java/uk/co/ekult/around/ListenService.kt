@@ -83,10 +83,12 @@ class ListenService : Service() {
         val recording = Scanner.tapeSoFar() ?: return
         closeAll()
         save(recording)
-        val tags = Scanner.explain(this, recording, hide = false).sights.count { it.meaning.airTag && it.meaning.kind == Kind.LOST }
+        val around = Scanner.explain(this, recording, hide = false)
+        val fresh = withContext(Dispatchers.IO) { Collection.add(applicationContext, recording, around) }
+        val tags = around.sights.count { it.meaning.airTag && it.meaning.kind == Kind.LOST }
         Log.i(TAG, "heard ${recording.heard.size} devices and ${recording.points.size} access points in ${recording.length / 1000} s")
         stopForeground(STOP_FOREGROUND_REMOVE)
-        getSystemService(NotificationManager::class.java).notify(DONE_ID, doneNotice(recording, tags))
+        getSystemService(NotificationManager::class.java).notify(DONE_ID, doneNotice(recording, tags, fresh))
         stopSelf()
     }
 
@@ -120,9 +122,9 @@ class ListenService : Service() {
             ).build(),
         ).build()
 
-    private fun doneNotice(recording: Recording, tags: Int) = notice().setAutoCancel(true)
+    private fun doneNotice(recording: Recording, tags: Int, fresh: List<Species>) = notice().setAutoCancel(true)
         .setContentTitle("${recording.heard.size} Bluetooth addresses, ${recording.points.size} access points")
-        .setContentText(if (tags == 0) "No AirTag away from its owner" else "AirTags away from their owner: $tags").build()
+        .setContentText(if (fresh.isNotEmpty()) "New in the collection: ${freshText(fresh)}" else if (tags == 0) "No AirTag away from its owner" else "AirTags away from their owner: $tags").build()
 
     companion object {
         private val state = MutableStateFlow<Long?>(null)

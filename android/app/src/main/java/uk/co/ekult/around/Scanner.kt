@@ -71,6 +71,8 @@ data class Around(
     val route: Route? = null,
     /** What its raw log adds, by the id of a sight. */
     val raw: Raw? = null,
+    /** Only of a recording: what of the collection's list is in it. */
+    val finds: List<Find> = emptyList(),
 )
 
 /**
@@ -171,13 +173,17 @@ object Scanner {
     suspend fun explain(context: Context, recording: Recording, hide: Boolean): Around {
         val (names, explain) = decoder(context)
         return withContext(Dispatchers.Default) {
-            val sights = recording.heard.map { sightFor(it, names, explain, hide) }
+            val plain = recording.heard.map { sightOf(it, explain, names) }
+            val sights = if (hide) plain.map(disguise::of) else plain
             val ids = recording.heard.indices.associate { recording.heard[it].address to sights[it].id }
+            val finds = findsIn(plain, recording.points, recording.fixes, names)
+                .map { Find(it.species, it.sure, it.sights.mapNotNull(ids::get), it.points, it.place.takeIf { !hide }) }
             Around(
                 recording.length, 0, sights,
                 if (hide) recording.points.map(disguise::of) else recording.points, recording.length, recorded = true,
                 route = Route(recording.fixes).takeIf { it.spots.isNotEmpty() },
                 raw = recording.raw?.let { raw -> Raw(raw.levels.mapNotNull { (address, levels) -> ids[address]?.let { it to levels } }.toMap(), raw.pace) },
+                finds = finds,
             )
         }
     }

@@ -130,9 +130,10 @@ object Recordings {
 
     fun openLog(context: Context, at: Long) = RawLog(File(folder(context), "$at$LOG"), at)
 
-    fun read(context: Context, at: Long): Recording? =
+    /** [log]: also what its raw log adds, which takes longer. */
+    fun read(context: Context, at: Long, log: Boolean = true): Recording? =
         state.value.find { it.at == at }?.let { runCatching { recordingOf(File(folder(context), it.file).readText(), System.currentTimeMillis()) }.getOrNull() }
-            ?.withLog(File(folder(context), "$at$LOG"))
+            ?.let { if (log) it.withLog(File(folder(context), "$at$LOG")) else it }
 
     /** Whole or not at all: Android may stop the app in the middle. Takes the place of what was saved earlier of the same one. */
     @Synchronized

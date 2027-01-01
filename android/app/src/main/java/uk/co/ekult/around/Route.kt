@@ -1,6 +1,7 @@
 package uk.co.ekult.around
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.pow
@@ -9,6 +10,20 @@ import kotlinx.serialization.Serializable
 /** Where the phone was. [t] in ms since the scan began, [accuracy] in metres. */
 @Serializable
 data class Fix(val t: Long, val lat: Double, val lon: Double, val accuracy: Float)
+
+/** Where the phone was when it heard something best: the thing itself may be tens of metres away. */
+@Serializable
+data class Place(val lat: Double, val lon: Double, val accuracy: Int)
+
+/** [levels]: as in [Heard]. Null without a good position at that time. */
+fun placeOf(levels: List<Int>, fixes: List<Fix>): Place? {
+    val step = levels.indices.filter { levels[it] != 0 }.maxByOrNull { levels[it] } ?: return null
+    val at = Route.middle(step)
+    return fixes.filter { it.accuracy <= GOOD_METRES && abs(it.t - at) <= GAP_MS }.minByOrNull { abs(it.t - at) }?.let { Place(it.lat, it.lon, it.accuracy.toInt()) }
+}
+
+/** Metres on foot and faster than that, and the minutes without moving. */
+data class Pace(val walked: Int, val rode: Int, val still: Int)
 
 /** On a flat map, in metres east and north of the first position. */
 data class Spot(val x: Double, val y: Double) {
@@ -19,6 +34,8 @@ data class Spot(val x: Double, val y: Double) {
 private const val STILL_METRES = 8.0
 private const val GOOD_METRES = 40f
 private const val GAP_MS = 25_000L
+/** In a minute: nobody walks as fast as this (8 km/h). */
+private const val RIDE_METRES = 130
 /**
  * Heard as strongly as this, it is some 10 to 30 m away at most. One that stands still is heard far before and far after it is passed,
  * but only strongly close to it: so strong signals at places this far apart mean that it moved too.
@@ -51,6 +68,13 @@ class Route(fixes: List<Fix>) {
     }
 
     val spots get() = points.map { it.spot }
+    /** By the minute. Only those with a position count. */
+    val pace: Pace by lazy {
+        val minutes = points.groupBy { it.t / 60_000 }.toSortedMap()
+        var before = 0.0
+        val each = minutes.values.map { same -> (same.last().walked - before).also { before = same.last().walked } }
+        Pace(each.filter { it < RIDE_METRES }.sum().toInt(), each.filter { it >= RIDE_METRES }.sum().toInt(), each.count { it < STILL_METRES })
+    }
     val metres get() = points.lastOrNull()?.walked?.toInt() ?: 0
 
     private fun near(t: Long) = points.minByOrNull { kotlin.math.abs(it.t - t) }?.takeIf { kotlin.math.abs(it.t - t) <= GAP_MS }
