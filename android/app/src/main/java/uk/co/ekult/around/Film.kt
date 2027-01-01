@@ -9,6 +9,11 @@ const val FRAMES_PER_STEP = (STEP_MS / FRAME_MS).toInt()
 private const val SMOOTH = 4
 /** Between two captions, so that there is time to read them. */
 private const val APART = 4
+/** Who came or went is counted over so many steps: 30 s. */
+private const val COUNTED = 3
+/** The list of them: with so many new lines in a step (2 s in the film), each stays 5 s at least. */
+private const val PER_STEP = 2
+const val LINES = 5
 private const val WALKING = 0.6f
 private const val STANDING = 0.4f
 /** A tile has little room; the lists say it in full. */
@@ -55,6 +60,12 @@ fun rawOf(lines: Sequence<String>): Raw {
         speeds.map { all -> all.sorted().getOrNull(all.size / 2) },
     )
 }
+
+/** What a tile or a box has room for. */
+private fun shortOf(sight: Sight) = sight.meaning.title.replace(AWAY_FROM, "").let { SHORT[it] ?: it }
+
+/** One line of who came or went: a device, or several that say the same. [id]: only of a single one. */
+data class Passing(val step: Int, val came: Boolean, val text: String, val count: Int, val id: String?, val strong: Boolean)
 
 /** Something worth a caption. */
 data class KeyMoment(val step: Int, val text: String, val strong: Boolean = false)
@@ -139,7 +150,39 @@ class Film(private val whole: Around) : Tiles {
     val present = List(steps) { step -> actors.count { it.isThere(step) } }
     /** Not there in the step before. At the start nobody is new. */
     val came = List(steps) { step -> if (step == 0) 0 else actors.count { it.isThere(step) && !it.isThere(step - 1) } }
-    val gone = List(steps) { step -> if (step == 0) 0 else actors.count { !it.isThere(step) && it.isThere(step - 1) } }
+    /** Heard for the first time, and for the last: who is only silent for a while neither comes nor goes. */
+    private val arrivals: Map<Int, List<Sight>> = actors.groupBy({ a -> (0 until steps).firstOrNull(a::isThere) ?: -1 }, { it.sight }) - setOf(-1, 0)
+    private val departures: Map<Int, List<Sight>> = actors.groupBy({ a -> (0 until steps).lastOrNull(a::isThere)?.plus(1) ?: -1 }, { it.sight }) - setOf(-1, steps)
+    private fun lately(by: Map<Int, List<Sight>>) = List(steps) { step -> (step - COUNTED + 1..step).sumOf { by[it].orEmpty().size } }
+    /** How many in the last [COUNTED] steps. */
+    val newLately = lately(arrivals)
+    val goneLately = lately(departures)
+
+    /** Who came and went, in the order of the film. Only so many of each step that there is time to read them: one of each if possible. */
+    private val passings: List<Passing> = (0 until steps).flatMap { step ->
+        val came = passers(arrivals[step].orEmpty(), step, true)
+        val went = passers(departures[step].orEmpty(), step, false)
+        val first = listOfNotNull(came.firstOrNull(), went.firstOrNull())
+        first + (came.drop(1) + went.drop(1)).take(PER_STEP - first.size)
+    }
+    /** The last ones until [step], the newest first. */
+    fun passingsAt(step: Int): List<Passing> = passings.subList(0, passings.count { it.step <= step }).takeLast(LINES).reversed()
+
+    /** Drones first, then those with a name, then finders away from their owner (outdoors so many that no name would be seen), then the kinds that say what they are; the nearest first among equals. */
+    private fun passers(all: List<Sight>, step: Int, came: Boolean): List<Passing> {
+        fun alarming(sight: Sight) = sight.meaning.kind == Kind.LOST || sight.meaning.kind == Kind.DRONE
+        fun rank(sight: Sight) = when {
+            sight.meaning.kind == Kind.DRONE -> 0
+            sight.name != null -> 1
+            sight.meaning.kind == Kind.LOST -> 2
+            sight.meaning.kind !in Group.QUIET.kinds -> 3
+            sight.meaning.kind == Kind.MAKER -> 4
+            else -> 5
+        }
+        return all.groupBy { if (it.name != null && it.meaning.kind != Kind.SILENT) "${it.name}, ${shortOf(it)}" else if (it.meaning.kind == Kind.LOST) "${shortOf(it)} away" else it.title }.entries
+            .sortedWith(compareBy({ (_, same) -> same.minOf(::rank) }, { (_, same) -> -same.maxOf { it.level } }, { it.key }))
+            .map { (text, same) -> Passing(step, came, text, same.size, same.singleOrNull()?.id, same.any(::alarming)) }
+    }
     val tags = whole.airTagSteps(steps)
     val pace: List<Float?> = List(steps) { whole.raw?.pace?.getOrNull(it) }
     private val senders: List<List<Point>> = List(steps) { step -> whole.points.filter { it.recentAt(step) != null } }
@@ -180,7 +223,7 @@ class Film(private val whole: Around) : Tiles {
                     unprotected[step].takeIf { it > 0 }?.let { "$it without a password" },
                 ).joinToString()
             } else {
-                own.filter { it.isThere(step) }.groupingBy { it.sight.meaning.title.replace(AWAY_FROM, "").let { title -> SHORT[title] ?: title } }.eachCount().entries
+                own.filter { it.isThere(step) }.groupingBy { shortOf(it.sight) }.eachCount().entries
                     .sortedWith(compareBy({ -it.value }, { it.key })).take(3).joinToString(" · ") { if (it.value > 1) "${it.value}\u00A0×\u00A0${it.key}" else it.key }
             }
         }

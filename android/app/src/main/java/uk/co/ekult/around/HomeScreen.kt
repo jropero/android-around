@@ -147,7 +147,10 @@ fun HomeScreen() {
             page.startsWith("group ") -> Group.valueOf(page.removePrefix("group ")).let { group ->
                 ListScreen(group.label, group.about, around.sights.filter { it.meaning.kind in group.kinds }, around) { open("device $it") }
             }
-            page.startsWith("device ") -> DevicePage(page.removePrefix("device "), around, from, back)
+            page.startsWith("device ") -> page.removePrefix("device ").let { id ->
+                // One that is gone at the chosen moment: what the whole scan knows of it.
+                DevicePage(id, if (around.sights.any { it.id == id }) around else whole, from, back)
+            }
             page.startsWith("router ") -> RouterPage(page.removePrefix("router "), around, from, back)
             else -> Now(around, finished(kept), { path = path + (RECORDED + it.at) + TIME }, open)
         }

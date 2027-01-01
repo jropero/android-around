@@ -41,6 +41,9 @@ private val Group.color get() = when (this) {
 /** White is too pale on amber. */
 private val Group.ink get() = if (this == Group.AWAY) Color.Black else Color.White
 
+/** Tiles lower than this have one line. */
+private val LOW = 64.dp
+
 /** Two in a row, always at the same place; the more there are of a kind, the more room it takes. */
 private fun tiles(film: Tiles, time: Float, size: Size, gap: Float): List<Pair<Group, Rect>> {
     val rows = Group.entries.chunked(2)
@@ -105,7 +108,21 @@ fun FilmTiles(film: Tiles, time: () -> Float, step: Int, modifier: Modifier, onT
                     drawText(laid, topLeft = Offset(box.left + pad, y))
                     y += laid.size.height
                 }
-                write(if (!film.isKnown(group, shown)) "–" else "${film.countAt(group, now).roundToInt()}", base.copy(color = group.ink, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Light), 1)
+                val number = if (!film.isKnown(group, shown)) "–" else "${film.countAt(group, now).roundToInt()}"
+                if (box.height < LOW.toPx()) {
+                    // No room for two lines: the number and the kind side by side.
+                    val large = measurer.measure(number, base.copy(color = group.ink, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Light), maxLines = 1)
+                    val left = large.size.width + pad * 0.8f
+                    val label = measurer.measure(
+                        group.label, base.copy(color = group.ink, fontSize = 17.sp, lineHeight = 21.sp), TextOverflow.Ellipsis, maxLines = 1,
+                        constraints = Constraints(maxWidth = (box.width - 1.5f * pad - left).toInt().coerceAtLeast(1) / 8 * 8 + 1),
+                    )
+                    val baseline = box.top + (box.height - large.size.height) / 2 + large.firstBaseline
+                    drawText(large, topLeft = Offset(box.left + pad, baseline - large.firstBaseline))
+                    drawText(label, topLeft = Offset(box.left + pad + left, baseline - label.firstBaseline))
+                    return@clipRect
+                }
+                write(number, base.copy(color = group.ink, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Light), 1)
                 write(group.label, base.copy(color = group.ink, fontSize = 18.sp, lineHeight = 22.sp), 1)
                 val small = base.copy(color = group.ink, fontSize = 16.sp, lineHeight = 20.sp)
                 val room = ((box.bottom - y - pad * 0.5f) / small.lineHeight.toPx()).toInt()

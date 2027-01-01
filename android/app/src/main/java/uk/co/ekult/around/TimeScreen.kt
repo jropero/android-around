@@ -21,8 +21,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -31,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -180,6 +184,11 @@ private fun Player(
             }
         }
         if (choosing) Box(Modifier.padding(horizontal = GUTTER)) { ScanPicker(scan, all, onScan) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER), Arrangement.spacedBy(6.dp)) {
+            CountBox("${film.newLately[now]} new in 30 s", Accent.CYAN.color, Modifier.weight(1f))
+            CountBox("${film.goneLately[now]} gone in 30 s", Metro.Steel, Modifier.weight(1f))
+        }
+        Passings(film.passingsAt(now)) { if (playing) rest(now) else if (it != null) onDevice(it) }
         FilmTiles(film, { time }, now, Modifier.fillMaxWidth().weight(1f).padding(horizontal = GUTTER)) { if (playing) rest(now) else onGroup(it) }
         Column(Modifier.padding(horizontal = GUTTER), Arrangement.spacedBy(8.dp)) {
             Nearest(film, now) { if (playing) rest(now) else onDevice(it) }
@@ -189,9 +198,8 @@ private fun Player(
                 }
             }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Legend(Metro.Cobalt, "${film.present[now] - film.came[now]} still here")
-                Legend(Accent.CYAN.color, "${film.came[now]} new")
-                Small("${film.gone[now]} gone", Metro.Ink)
+                Legend(Metro.Cobalt, "was there before")
+                Legend(Accent.CYAN.color, "just came")
             }
             Timeline(film, { time }, now) { at, done -> rest(at, done) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -205,6 +213,34 @@ private fun Player(
                 PlayerButton(if (playing) "stop" else "play", null, Modifier.weight(2f)) { toggle() }
                 PlayerButton("›", "10 seconds on", Modifier.weight(1f)) { rest(now + 1) }
                 PlayerButton("list", "all that was heard at this moment", Modifier.weight(1.4f)) { rest(now); onList() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountBox(text: String, color: Color, modifier: Modifier) = Box(modifier.background(color).heightIn(min = 40.dp).padding(horizontal = 10.dp), Alignment.CenterStart) {
+    Text(text, color = Color.White, fontSize = 22.sp, lineHeight = 28.sp, maxLines = 1)
+}
+
+private val LINE = 34.dp
+
+/** Who came and who went, the newest on top: it pushes the others down. Always as high, so that nothing below it jumps. */
+@Composable
+private fun Passings(lines: List<Passing>, onTap: (String?) -> Unit) {
+    val list = rememberLazyListState()
+    // Or the list would stay at the line that was on top, with the new ones out of sight.
+    SideEffect { list.requestScrollToItem(0) }
+    LazyColumn(Modifier.fillMaxWidth().height(LINE * LINES).padding(horizontal = GUTTER), list, userScrollEnabled = false) {
+        items(lines, { "${it.step} ${it.came} ${it.text}" }) { one ->
+            Row(Modifier.animateItem(tween(200), tween(200), null).fillMaxWidth().height(LINE).tap { onTap(one.id) }, Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Box(Modifier.width(54.dp).background(if (one.came) Accent.CYAN.color else Metro.Steel), Alignment.Center) {
+                    Text(if (one.came) "new" else "gone", color = Color.White, fontSize = 17.sp, lineHeight = 26.sp)
+                }
+                Text(
+                    if (one.count > 1) "${one.count}\u00A0×\u00A0${one.text}" else one.text, Modifier.weight(1f),
+                    color = if (one.strong) Metro.Strong else Metro.Ink, fontSize = 22.sp, lineHeight = 28.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

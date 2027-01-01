@@ -36,9 +36,34 @@ class FilmTest {
             assertEquals(sights.count { it.meaning.kind == Kind.LOST }.toFloat(), film.countAt(Group.AWAY, Film.restAt(step)), 0.001f)
         }
         assertEquals(listOf(0, 0, 1, 0, 0, 0, 0, 0), film.came)
-        assertEquals(listOf(0, 0, 0, 0, 0, 1, 0, 0), film.gone)
         assertEquals("x", film.examples(Group.AWAY, 3))
         assertEquals("", film.examples(Group.AWAY, 7))
+    }
+
+    @Test fun whoCameAndWhoWent() {
+        fun from(id: String, range: IntRange, name: String? = null, tag: Boolean = false) = sight(id, List(20) { if (it in range) -60 else 0 }, tag).let {
+            Sight(id, it.meaning, name, null, false, false, it.level, 0, 0, 1, null, emptyList(), false, it.addressKind, 1, it.levels)
+        }
+        // "b" is silent for a while in between: it neither goes nor comes again.
+        val b = sight("b", List(20) { if (it in 5..6 || it in 12..19) -60 else 0 })
+        val film = Film(scan(20, from("a", 0..19), b, from("c", 5..6), from("d", 6..6, "Lamp"), from("t", 6..8, tag = true)))
+        assertEquals(emptyList<Passing>(), film.passingsAt(4))
+        assertEquals(listOf(Passing(5, true, "x", 2, null, false)), film.passingsAt(5))
+        // The one with a name was chosen first, then the one without its owner; a new step goes on top.
+        assertEquals(listOf("x away", "Lamp", "x"), film.passingsAt(6).map { it.text })
+        assertEquals(listOf(6, 6, 5), film.passingsAt(8).map { it.step })
+        // Heard last in step 6, and still counted as there in the two after it. "b" does not come twice.
+        assertEquals(listOf(11, 9, 9, 6, 6), film.passingsAt(19).map { it.step })
+        assertEquals(listOf(false, false, false, true, true), film.passingsAt(19).map { it.came })
+        assertEquals(listOf(0, 2, 4, 4, 2, 0), listOf(4, 5, 6, 7, 8, 9).map { film.newLately[it] })
+        assertEquals(listOf(0, 2, 2, 3, 1, 1, 0), listOf(8, 9, 10, 11, 12, 13, 14).map { film.goneLately[it] })
+    }
+
+    @Test fun onlyAsManyAsCanBeRead() {
+        val many = List(9) { i -> sight("n$i", List(20) { if (it >= 3) -60 - i else 0 }).let { Sight(it.id, it.meaning, "N$i", null, false, false, it.level, 0, 0, 1, null, emptyList(), false, it.addressKind, 1, it.levels) } }
+        val film = Film(scan(20, sight("a", List(20) { -60 }), *many.toTypedArray()))
+        assertEquals(listOf("N1", "N0"), film.passingsAt(3).map { it.text })
+        assertEquals(9, film.newLately[3])
     }
 
     @Test fun everyKindIsInOneTile() = Kind.entries.forEach { kind -> assertEquals(kind.name, 1, Group.entries.count { kind in it.kinds }) }
