@@ -13,15 +13,15 @@ What your phone can hear around it, and you cannot: the Bluetooth devices and Wi
 - **Wi-Fi boxes**: protection, make and model, how many devices are connected, and a traffic light for how much of the time the channel is in use. A list of all of them, the most used first, with channel, width, how many others share it, possible speed and details of the protection.
 - **Radar**: every device with its name, and a list of them, the nearest first. A tap on the legend shows only tags, things carried, other things or the unknown. The access points of the Wi-Fi network in use are squares.
 - **10 minutes of listening**, also with the screen off. Afterwards it plays as a film of two minutes: how many of each kind were around, who came and who went, what was nearest, and what happened when. With the way you walked, and what went along with you.
-- **A hunt**: a collection of almost 90 types of things, from common to legendary (a drone in flight, a forklift). Each 10-minute scan gets a report with the rarest it heard, and what is new joins the collection, with the place where you heard it. How rare a type is was judged by hand.
+- **A hunt**: a collection of almost 90 types of things, from common to legendary (a drone in flight, a forklift). With statistics of everything that was ever heard: kinds, makers, Wi-Fi, and the hours of the day. Each 10-minute scan gets a report with the rarest it heard, and what is new joins the collection, with the place where you heard it. How rare a type is was judged by hand.
 - **History**, if you switch it on: a scan of 30 seconds every 5 minutes in the background, and whole days to play and look back at.
 
 ## Privacy
 
 - It **only listens**: it never connects to a device and never joins a network.
-- It has **no internet permission**, so nothing can leave the phone.
+- **Nothing that was heard leaves the phone.** The internet permission is there for one thing: the map in the collection. Its server (OpenFreeMap) sees which area you look at, and your IP address. There is no map while names are hidden.
 - Nothing is saved unless you ask for 10 minutes or switch on the history. That stays on the phone and is deleted after 8 weeks, when the app is next opened or used.
-- The collection is kept until you erase it: types, totals and the places where your phone heard them, without names or addresses. A tap on a place hands it to your map app.
+- The collection is kept until you erase it: types, totals and the places where your phone heard them, without names or addresses.
 - The scans hold names and addresses of other people's things, and the 10-minute ones also your position. Treat them with care, and mind the law where you live. Names can be hidden, to show the screen to others.
 
 It uses the Bluetooth and location permissions, because Android asks for them to scan. The history also asks for an exception from battery saving, to run on time, and for the location "all the time", to go on after a restart. Both can be refused.
@@ -61,6 +61,7 @@ No code was copied from these projects, only facts about formats and ideas:
 - [AirGuard](https://github.com/seemoo-lab/AirGuard): how AirTags and other finders tell whether their owner is near.
 - [MetaRadar](https://github.com/BLE-Research-Group/MetaRadar): telling devices that protect themselves from those that can be followed.
 - [WiFiAnalyzer](https://github.com/VREMSoftwareDevelopment/WiFiAnalyzer), [OpenDroneID](https://github.com/opendroneid/receiver-android), and the IETF draft [Detecting Unwanted Location Trackers](https://datatracker.ietf.org/doc/draft-ietf-dult-accessory-protocol/).
+- The map: [MapLibre](https://maplibre.org/), [OpenFreeMap](https://openfreemap.org/), data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
 - Numbers of companies and services: [Bluetooth SIG](https://www.bluetooth.com/specifications/assigned-numbers/). Makers of network cards: [IEEE](https://standards-oui.ieee.org/).
 
 Font: Selawik (Microsoft). Licences in `android/app/src/main/assets/licenses`.

@@ -1,0 +1,6 @@
+MapLibre Native for Android (org.maplibre.gl:android-sdk 13.8.1)
+https://github.com/maplibre/maplibre-native
+Its licence: BSD 2-Clause, see LICENSE.md there.
+
+Map: OpenFreeMap, https://openfreemap.org/
+Data: OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright

@@ -188,6 +188,12 @@ object Scanner {
         }
     }
 
+    /** The sights must not be disguised. */
+    suspend fun tally(context: Context, around: Around): Tally {
+        val (names, _) = decoder(context)
+        return withContext(Dispatchers.Default) { tallyOf(around.sights, around.points, names::card) }
+    }
+
     private fun sightFor(heard: Heard, names: Names, explain: Decoder, hide: Boolean) =
         sightOf(heard, explain, names).let { if (hide) disguise.of(it) else it }
 

@@ -14,7 +14,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-/** The own way seen from above, north up, without a map: a map would need the internet. */
+/** The own way seen from above, north up, without a map: only the collection has one, as it needs the internet. */
 @Composable
 fun RouteView(route: Route, whole: Around, moment: Around, step: Int) {
     val hidden by Hide.on.collectAsStateWithLifecycle()

@@ -42,6 +42,22 @@ class CollectionTest {
         assertTrue(finds(heard("00:11:22:00:00:01", "020106", kind = AddressKind.STATIC)).isEmpty())
     }
 
+    @Test fun theModelWithoutTheNumberOfTheDevice() {
+        fun model(id: String, name: String?) = speciesOf(id)!!.modelIn(name)
+        assertEquals("Forerunner 265", model("garmin", "Forerunner 265"))
+        assertEquals("Polar H10", model("polar", "Polar H10 A1B2C3D4"))
+        assertEquals("Automower 430X", model("mower", "Automower 430X"))
+        assertNull(model("nuki", "Nuki_1A2B3C4D"))
+        assertNull(model("garmin", "Mara's watch 2"))
+        assertNull(model("garmin", null))
+        assertNull(model("tesla", "S0123456789abcdefC"))
+    }
+
+    @Test fun wordsForASearch() {
+        assertEquals("AirTag bluetooth", speciesOf("airtag")!!.search)
+        assertEquals("Wi-Fi 7", speciesOf("wifi7")!!.search)
+    }
+
     @Test fun networks() {
         assertTrue(finds(points = listOf(point("[WEP][ESS]")))["wep"]!!.sure)
         assertNull(finds(points = listOf(point("[WPA2-PSK-CCMP][ESS]")))["wep"])
@@ -67,7 +83,7 @@ class CollectionTest {
         assertEquals(listOf("wilo"), album.newIn(3).map { it.id })
         assertEquals(listOf("vega"), album.onlySeen.map { it.id })
         assertEquals(listOf(1, 1, 2), album.growth)
-        assertEquals(listOf(3L, 1L), album.of(speciesOf("wilo")!!).map { it.first.at })
+        assertEquals(listOf(3L, 1L), album.of(speciesOf("wilo")!!).map { it.at })
     }
 
     @Test fun whatIsStillOutThere() {

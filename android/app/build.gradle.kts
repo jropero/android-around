@@ -17,6 +17,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
+        // The map has native code: only the one for this phone.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     compileOptions {
@@ -45,6 +47,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.maplibre)
 
     testImplementation(libs.junit)
 }

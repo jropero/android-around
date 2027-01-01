@@ -39,7 +39,6 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The pages, as text so that Android can keep them: "kind LOST", "device 12:34…". */
@@ -53,6 +52,8 @@ private const val SETTINGS = "settings"
 private const val RECORDINGS = "recordings"
 /** Followed by its start. */
 private const val RECORDED = "recorded "
+/** The same, but not a page itself: the way from the collection to something in a scan. */
+private const val VIA = "via "
 private const val DAYS = "history"
 private const val TIME = "time"
 /** Behind the film: all that was heard in the moment where it was stopped. */
@@ -61,7 +62,13 @@ private const val ALONG = "along"
 private const val ALWAYS = "always"
 /** The collection of types. Behind a recording: "report", "find wilo". */
 private const val ALBUM = "album"
+private const val TYPES = "all types"
+private const val RAREST = "rarest finds"
 private const val ALL_TIME = "all time"
+private const val WHAT = "what is around"
+private const val MAKERS = "makers"
+private const val WIFI_STATS = "Wi-Fi around"
+private const val DAY = "through the day"
 private const val REPORT = "report"
 private const val FIND = "find "
 private const val SPECIES_PAGE = "species "
@@ -83,8 +90,6 @@ fun HomeScreen() {
             Collection.load(context)
         }
         if (History.isOn(context)) HistoryService.start(context)
-        // Apart: it can take a while after an update, and nothing has to wait for it.
-        launch(Dispatchers.IO) { Collection.fill(context, Recordings.all.value) }
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             Scanner.use(context, "screen", true)
             try {
@@ -100,13 +105,15 @@ fun HomeScreen() {
     val kept by Recordings.all.collectAsStateWithLifecycle()
     val days by History.all.collectAsStateWithLifecycle()
     val album by Collection.album.collectAsStateWithLifecycle()
+    // Also with each scan that arrives while the app is open: the pages keep themselves up to date. It can take a while after an update.
+    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { Collection.fill(context, kept, days) } }
     var path by rememberSaveable { mutableStateOf(listOf(HOME)) }
     val open = { page: String -> path = path + page }
-    val back = { path = path.dropLast(1) }
+    val back = { path = path.dropLast(1).dropLastWhile { it.startsWith(VIA) } }
     if (path.size > 1) BackHandler(onBack = back)
     val page = path.last()
     // Behind the page of a recording, everything is about that recording.
-    val chosen = path.firstNotNullOfOrNull { one -> if (one.startsWith(RECORDED)) one.removePrefix(RECORDED).toLongOrNull() else null }?.let { at -> kept.find { it.at == at } ?: days.find { it.at == at }?.kept }
+    val chosen = path.asReversed().firstNotNullOfOrNull(::scanOf)?.let { at -> kept.find { it.at == at } ?: days.find { it.at == at }?.kept }
     val recorded by produceState<Around?>(null, chosen, hidden) {
         value = null
         if (chosen != null) {
@@ -114,11 +121,11 @@ fun HomeScreen() {
                 ?: Around(recorded = true, problems = listOf("This scan cannot be read. Its file may be damaged."))
         }
     }
-    val whole = if (path.any { it.startsWith(RECORDED) }) recorded ?: Around(recorded = true) else now
+    val whole = if (path.any { scanOf(it) != null }) recorded ?: Around(recorded = true) else now
     var step by rememberSaveable(chosen?.at) { mutableIntStateOf(0) }
     // Behind the page of the time, only about the moment chosen there.
     val around = remember(whole, step, TIME in path) { if (TIME in path) whole.at(step) else whole }
-    val from = path.getOrNull(path.size - 2)?.let(::titleOf).orEmpty()
+    val from = path.dropLast(1).lastOrNull { !it.startsWith(VIA) }?.let(::titleOf).orEmpty()
     // Each page comes back where it was left.
     rememberSaveableStateHolder().SaveableStateProvider(path.joinToString("|")) {
         when {
@@ -135,11 +142,17 @@ fun HomeScreen() {
             page == WIFI -> WifiScreen(around) { open("router $it") }
             page == USE -> UseScreen(around) { open("router $it") }
             page == SETTINGS -> SettingsScreen()
-            page == ALBUM -> AlbumScreen(album, { open(ALL_TIME) }, { path = path + (RECORDED + it.at) + REPORT }) { open(SPECIES_PAGE + it.id) }
+            page == ALBUM -> CollectionScreen(album, { path = path + (VIA + it.at) + REPORT }, open)
+            page == TYPES -> TypesScreen(album) { open(SPECIES_PAGE + it.id) }
+            page == RAREST -> RarestScreen(album) { open(SPECIES_PAGE + it.id) }
+            page == WHAT -> WhatScreen(album)
+            page == MAKERS -> MakersScreen(album)
+            page == WIFI_STATS -> WifiStatsScreen(album)
+            page == DAY -> DayStatsScreen(album)
             page == ALL_TIME -> AllTimeScreen(album)
             page == REPORT -> ReportScreen(around, chosen, album, open)
             page.startsWith(FIND) -> FindScreen(page.removePrefix(FIND), around, open)
-            page.startsWith(SPECIES_PAGE) -> speciesOf(page.removePrefix(SPECIES_PAGE))?.let { SpeciesScreen(it, album, from, back) }
+            page.startsWith(SPECIES_PAGE) -> speciesOf(page.removePrefix(SPECIES_PAGE))?.let { SpeciesScreen(it, album, from, back) { at, page -> path = path + (VIA + at) + page } }
             page == AIRTAGS -> ListScreen(
                 "AirTags", "An AirTag away from its owner says what it is. With its owner near it says almost nothing, so those are only probable. Its address changes, so the same one may come back as another.",
                 around.sights.filter { it.meaning.airTag }, around,
@@ -180,7 +193,10 @@ private fun finished(kept: List<Kept>): List<Kept> {
     return if (until == null) kept else kept.filter { it.at != Scanner.tapeAt }
 }
 
-private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(page.removePrefix("kind ")).label else if (page.startsWith("group ")) Group.valueOf(page.removePrefix("group ")).label else if (page.startsWith(RECORDED)) "the scan" else if (page.startsWith(FIND)) speciesOf(page.removePrefix(FIND))?.name.orEmpty() else when (page) {
+/** The start of the scan that the pages behind this one are about. */
+private fun scanOf(page: String) = listOf(RECORDED, VIA).firstNotNullOfOrNull { if (page.startsWith(it)) page.removePrefix(it).toLongOrNull() else null }
+
+private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(page.removePrefix("kind ")).label else if (page.startsWith("group ")) Group.valueOf(page.removePrefix("group ")).label else if (page.startsWith(RECORDED)) "the scan" else if (page.startsWith(FIND)) speciesOf(page.removePrefix(FIND))?.name.orEmpty() else if (page.startsWith(SPECIES_PAGE)) speciesOf(page.removePrefix(SPECIES_PAGE))?.name.orEmpty() else when (page) {
     KNOWN -> "can be recognised"
     AIRTAGS -> "AirTags"
     WIFI -> "networks"
@@ -387,7 +403,7 @@ private fun AskScreen(onAnswer: () -> Unit) {
         Title("around")
         Body("What your phone can hear around it, and you cannot: the devices and networks near you, and what they say about themselves.")
         Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a 10-minute scan, to show how far you walked and what went along.")
-        Small("It only listens and has no access to the internet. Nothing is kept, except what it hears when you ask for 10 minutes or turn on the history: that stays on the phone for $KEEP_WEEKS weeks. The collection of types, with the places where you found them, stays until you erase it.")
+        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Nothing is kept, except what it hears when you ask for 10 minutes or turn on the history: that stays on the phone for $KEEP_WEEKS weeks. The collection of types, with the places where you found them, stays until you erase it.")
         BigButton("Allow") { ask.launch(PERMISSIONS) }
         if (refused) {
             Body("Not everything was allowed. The location must be \"precise\".", warning = true)

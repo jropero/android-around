@@ -100,15 +100,12 @@ fun UseScreen(around: Around, onOpen: (String) -> Unit) {
 
 @Composable
 fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
-    val context = LocalContext.current
     val kept = remember(id) { arrayOfNulls<Router>(1) }
     // Another of its access points may be the strongest by now.
     val all = remember(around.points) { routersOf(around.points) }
     val here = remember(around.points) { all.find { router -> router.points.any { it.bssid == id } } }
     if (here != null) kept[0] = here
     val router = kept[0]
-    val maker by produceState<String?>(null, router?.id) { value = withContext(Dispatchers.IO) { router?.let { cardMaker(context, it) } } }
-    val hidden by Hide.on.collectAsStateWithLifecycle()
     Page {
         Crumbs(from to onBack)
         if (router == null) {
@@ -119,62 +116,71 @@ fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
         Title(nameOf(router))
         if (here == null) Body("Not heard any more.", warning = true)
         if (router.names.size > 1) Body("Also called ${router.names.drop(1).joinToString()}.")
-        Heading("protection")
-        router.points.map { guardOf(it.capabilities) }.distinct().sortedBy { it.ordinal }.forEach { guard ->
-            Column {
-                Body(guard.label, warning = guard.weak)
-                Small(guard.about)
-            }
-        }
-        Heading("what it tells everybody")
-        router.devices?.let { Body(if (it == 1) "1 device is connected to it." else "$it devices are connected to it.") }
-        if (router.channels.isNotEmpty()) {
-            router.channels.forEach { (band, load) -> TrafficLight(band, load) }
-            Small("How much of the time its channel is in use. The router and other networks nearby share it and take turns. Measured by the router: it changes from moment to moment.")
-        }
-        router.box?.let { box ->
-            box.title?.let { Body("Its make and model: $it. Useful for its owner, and for somebody who looks for a known weakness.") }
-            box.name?.takeIf { it != box.title && !hidden }?.let { Body("Its own name: $it.") }
-        }
-        Heading("its channels")
-        airsOf(router, neighbours(around, all)).forEach { Body(it.text) }
-        Small("“Others” are boxes on the same channel or overlapping it. A wider channel is faster, but meets more of them. The speed is the best on paper: in practice it is half or less, and your device may not reach it. How strongly it sends is what it says itself: 20 dBm is usual.")
-        val notes = notesOf(router)
-        if (notes.isNotEmpty()) Heading("more about it")
-        notes.forEach { note ->
-            Column {
-                Body(note.short)
-                Small(note.about)
-            }
-        }
-        maker?.let { Small("Radio made by $it.") }
-        router.points.firstNotNullOfOrNull(::countryOf)?.let { Small("Set for ${Locale.of("", it).getDisplayCountry(Locale.ENGLISH)}.") }
-        if (router.devices == null && router.box == null) Small("Neither how many devices are connected nor what it is.")
+        RouterDetails(router, around, all)
+    }
+}
 
-        if (router.points.size == 1) {
-            Heading("its access point")
-        } else {
-            Heading("its ${router.points.size} access points")
-            Small("Put together because their addresses are neighbours: probably one box, but it could be two of the same kind.")
+/** All that is known of it. Also in the collection. [all]: the boxes around it. */
+@Composable
+fun RouterDetails(router: Router, around: Around, all: List<Router>) {
+    val context = LocalContext.current
+    val hidden by Hide.on.collectAsStateWithLifecycle()
+    val maker by produceState<String?>(null, router.id) { value = withContext(Dispatchers.IO) { cardMaker(context, router) } }
+    Heading("protection")
+    router.points.map { guardOf(it.capabilities) }.distinct().sortedBy { it.ordinal }.forEach { guard ->
+        Column {
+            Body(guard.label, warning = guard.weak)
+            Small(guard.about)
         }
-        router.points.sortedByDescending { it.level }.forEach { point ->
-            Column {
-                Body(point.ssid.ifEmpty { "hidden" })
-                Small(listOfNotNull(point.band, point.generation?.let { "Wi-Fi $it" }, "${point.level} dBm", loadOf(point)?.let { "${it.devices} connected" }).joinToString(" · "))
-                if (!hidden) Mono(point.bssid)
-            }
+    }
+    Heading("what it tells everybody")
+    router.devices?.let { Body(if (it == 1) "1 device is connected to it." else "$it devices are connected to it.") }
+    if (router.channels.isNotEmpty()) {
+        router.channels.forEach { (band, load) -> TrafficLight(band, load) }
+        Small("How much of the time its channel is in use. The router and other networks nearby share it and take turns. Measured by the router: it changes from moment to moment.")
+    }
+    router.box?.let { box ->
+        box.title?.let { Body("Its make and model: $it. Useful for its owner, and for somebody who looks for a known weakness.") }
+        box.name?.takeIf { it != box.title && !hidden }?.let { Body("Its own name: $it.") }
+    }
+    Heading("its channels")
+    airsOf(router, neighbours(around, all)).forEach { Body(it.text) }
+    Small("“Others” are boxes on the same channel or overlapping it. A wider channel is faster, but meets more of them. The speed is the best on paper: in practice it is half or less, and your device may not reach it. How strongly it sends is what it says itself: 20 dBm is usual.")
+    val notes = notesOf(router)
+    if (notes.isNotEmpty()) Heading("more about it")
+    notes.forEach { note ->
+        Column {
+            Body(note.short)
+            Small(note.about)
         }
-        if (router.hidden > 0) Small("A hidden name protects nothing: whoever listens hears it when a device connects.")
-        Heading("as received")
-        if (hidden) Small("Hidden, because names are hidden.")
-        else router.points.sortedByDescending { it.level }.forEach { point ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Mono(listOf(point.bssid, "${point.frequency} MHz", point.capabilities).joinToString("  "))
-                point.elements.forEach { (number, data) ->
-                    Column {
-                        Small(blockName(number))
-                        Mono(data.hex())
-                    }
+    }
+    maker?.let { Small("Radio made by $it.") }
+    router.points.firstNotNullOfOrNull(::countryOf)?.let { Small("Set for ${Locale.of("", it).getDisplayCountry(Locale.ENGLISH)}.") }
+    if (router.devices == null && router.box == null) Small("Neither how many devices are connected nor what it is.")
+
+    if (router.points.size == 1) {
+        Heading("its access point")
+    } else {
+        Heading("its ${router.points.size} access points")
+        Small("Put together because their addresses are neighbours: probably one box, but it could be two of the same kind.")
+    }
+    router.points.sortedByDescending { it.level }.forEach { point ->
+        Column {
+            Body(point.ssid.ifEmpty { "hidden" })
+            Small(listOfNotNull(point.band, point.generation?.let { "Wi-Fi $it" }, "${point.level} dBm", loadOf(point)?.let { "${it.devices} connected" }).joinToString(" · "))
+            if (!hidden) Mono(point.bssid)
+        }
+    }
+    if (router.hidden > 0) Small("A hidden name protects nothing: whoever listens hears it when a device connects.")
+    Heading("as received")
+    if (hidden) Small("Hidden, because names are hidden.")
+    else router.points.sortedByDescending { it.level }.forEach { point ->
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Mono(listOf(point.bssid, "${point.frequency} MHz", point.capabilities).joinToString("  "))
+            point.elements.forEach { (number, data) ->
+                Column {
+                    Small(blockName(number))
+                    Mono(data.hex())
                 }
             }
         }

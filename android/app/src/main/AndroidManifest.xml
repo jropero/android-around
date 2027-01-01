@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission, on purpose: nothing can leave the phone. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Only for the map of the collection (PlacesMap): nothing that was heard is sent. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Without "neverForLocation": with it Android would leave out the beacons. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />

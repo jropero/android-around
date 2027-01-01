@@ -1,10 +1,10 @@
 package uk.co.ekult.around
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -24,14 +23,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -41,8 +39,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -103,15 +101,11 @@ private fun TileGrid(list: List<Species>, tile: @Composable (Int, Species, Modif
 
 /** All there is to find. */
 @Composable
-fun AlbumScreen(album: Album, onAllTime: () -> Unit, onLast: (Haul) -> Unit, onOpen: (Species) -> Unit) = Page {
+fun TypesScreen(album: Album, onOpen: (Species) -> Unit) = Page {
     var byGrade by rememberSaveable { mutableStateOf(false) }
-    Title("collection")
+    Title("all types")
     Body("${album.caught.size} of ${SPECIES.size} types caught" + if (album.onlySeen.isEmpty()) "." else ", ${album.onlySeen.size} only seen.")
-    Small("Every 10-minute scan looks for them. A filled tile is certain. One with only a frame was seen: a single sign, and it may be wrong. More squares are rarer. Going closer changes nothing.")
-    album.hauls.lastOrNull()?.let { last ->
-        OpenRow("the last scan", listOf(Say("${last.whenText}, new: ${freshText(album.newIn(last.at))}"))) { onLast(last) }
-        OpenRow("all time", listOf(Say("records, and what is still out there", quiet = true)), onClick = onAllTime)
-    }
+    Small("Every scan looks for them. A filled tile is certain. One with only a frame was seen: a single sign, and it may be wrong. More squares are rarer. Going closer changes nothing.")
     Column {
         RadioRow("by set", !byGrade) { byGrade = false }
         RadioRow("by rarity", byGrade) { byGrade = true }
@@ -126,8 +120,10 @@ fun AlbumScreen(album: Album, onAllTime: () -> Unit, onLast: (Haul) -> Unit, onO
     }
 }
 
+/** One type: where it was found, and everything that was recorded about it in the chosen scan. */
 @Composable
-fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit) = Page {
+fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, onOpen: (Long, String) -> Unit) = Page {
+    val context = LocalContext.current
     val hidden by Hide.on.collectAsStateWithLifecycle()
     val look = album.lookOf(one)
     val found = remember(album, one) { album.of(one) }
@@ -137,37 +133,67 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit) 
     if (look == Look.MISSING) Small("A hint:")
     Body(one.about)
     when (look) {
-        Look.CAUGHT -> album.firstOf(one)?.let { Body("Caught first on ${it.whenText}, and met in ${scans(found.size)}.") }
-        Look.SEEN -> Body("Only seen, in ${scans(found.size)}: one sign speaks for it, such as the number of its maker. Others sometimes use such a number too, so it is not certain.")
+        Look.CAUGHT -> album.firstOf(one)?.let { Body("Caught first on ${it.whenText}, and met ${times(found)}.") }
+        Look.SEEN -> Body("Only seen, ${times(found)}: one sign speaks for it, such as the number of its maker. Others sometimes use such a number too, so it is not certain.")
         Look.MISSING -> Unit
     }
-    if (found.isNotEmpty()) {
-        Heading("where")
-        if (hidden) Small("Hidden, because names are hidden.")
-        else {
-            Small("Where your phone heard it best. The thing itself can be tens of metres away, and may have moved on. A tap gives the place to your map app, which may use the internet.")
-            found.forEach { (haul, catch) -> PlaceRow(one, haul, catch) }
+    if (found.isEmpty()) return@Page
+    SmallButton("Search on Google") { google(context, one.search) }
+    Small("It opens your browser, and Google sees only these words: ${one.search}")
+    var chosen by rememberSaveable { mutableStateOf(found.first().at) }
+    var all by rememberSaveable { mutableStateOf(false) }
+    val meeting = found.find { it.at == chosen } ?: found.first()
+    Heading("where and when")
+    // The same numbers on the map and in the list.
+    val places = remember(found) { found.mapIndexedNotNull { i, one -> one.place?.let { Mark(one.at, "${i + 1}", it) } } }
+    PlacesMap(places, meeting.at, hidden)
+    Column {
+        found.take(if (all) found.size else FEW_ROWS).forEachIndexed { i, each ->
+            val place = if (each.short) ", no position in short scans" else if (hidden) "" else each.place?.let { ", ${it.text}, within ${it.accuracy} m" } ?: ", no position"
+            Column {
+                RadioRow("${i + 1}: ${each.whenText}", each.at == meeting.at) { chosen = each.at }
+                Small("${addresses(each.count)}${if (each.short) ", in ${scans(each.scans)} of that day" else ""}${if (each.sure) "" else ", only seen"}$place")
+            }
         }
     }
+    if (!all && found.size > FEW_ROWS) SmallButton("Show all ${found.size}") { all = true }
+
+    // Null while it is read, empty if the scan is gone.
+    val around by produceState<Around?>(null, meeting.at, hidden) {
+        value = null
+        value = withContext(Dispatchers.IO) { Recordings.read(context, meeting.at, log = false) ?: History.read(context, meeting.at, log = false) }?.let { Scanner.explain(context, it, hidden) } ?: Around(recorded = true)
+    }
+    val whole = around
+    val find = whole?.finds?.find { it.species.id == one.id }
+    Heading("recorded on ${meeting.whenText}")
+    when {
+        whole == null -> Small("Reading…")
+        whole.at == 0L -> Small("This scan was deleted after $KEEP_WEEKS weeks. Only what is above is kept for good.")
+        find == null -> Small("It is not in this scan any more, since the rules were changed.")
+        else -> FoundDetails(find, whole) { onOpen(meeting.at, it) }
+    }
 }
 
-private fun scans(count: Int) = if (count == 1) "1 scan" else "$count scans"
+fun scans(count: Int) = if (count == 1) "1 scan" else "$count scans"
+private fun times(found: List<Meeting>): String {
+    val long = found.count { !it.short }
+    val days = found.count { it.short }
+    return listOfNotNull("in ${scans(long)}".takeIf { long > 0 }, "on $days ${if (days == 1) "day" else "days"} of the history".takeIf { days > 0 }).joinToString(" and ")
+}
+
+/** Only words of the app's own list, the name of a company, or a model, which is shown before: never all that a device says. */
+fun google(context: Context, words: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://www.google.com/search?q=${Uri.encode(words)}".toUri())) }
+}
 
 @Composable
-private fun PlaceRow(one: Species, haul: Haul, catch: Catch) {
+private fun ModelSearch(model: String) {
     val context = LocalContext.current
-    var failed by remember { mutableStateOf(false) }
-    val sure = if (catch.sure) "" else ", only seen"
-    val place = catch.place
-    if (place == null) {
-        Column { Text(haul.whenText, fontSize = 20.sp); Small("no position$sure") }
-        return
-    }
-    val at = "%.5f,%.5f".format(Locale.ROOT, place.lat, place.lon)
-    OpenRow(haul.whenText, listOfNotNull(Say("$at, within ${place.accuracy} m$sure", quiet = true), Say("No map app took it.").takeIf { failed })) {
-        failed = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$at?q=$at(${Uri.encode(one.name)})"))) }.isFailure
-    }
+    SmallButton("Search for its model") { google(context, model) }
+    Small("Google sees only these words: $model")
 }
+
+private fun addresses(count: Int) = if (count == 1) "1 address" else "$count addresses"
 
 @Composable
 fun AllTimeScreen(album: Album) = Page {
@@ -176,18 +202,30 @@ fun AllTimeScreen(album: Album) = Page {
     var sure by rememberSaveable { mutableStateOf(false) }
     val hauls = album.hauls
     Title("all time")
-    if (hauls.isEmpty()) {
+    if (hauls.isEmpty() && album.shortScans == 0) {
         Body("Nothing yet: the first 10-minute scan starts it.")
         return@Page
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile("scans", "${hauls.size}", Modifier.weight(1f), detail = "${hauls.sumOf { it.length } / 60_000} min")
-        Tile("walked", metresText(hauls.sumOf { it.walked }), Modifier.weight(1f), Accent.EMERALD.color, detail = hauls.sumOf { it.rode }.takeIf { it > 0 }?.let { "rode ${metresText(it)}" } ?: "on foot")
-    }
+    val minutes = hauls.sumOf { it.length } / 60_000 + album.shortScans * SNAP_MS / 60_000
+    Body("Your phone has listened for ${timeText(minutes)} in ${hauls.size + album.shortScans} scans.")
+    Pair2(
+        { Tile("10-minute scans", "${hauls.size}", it, detail = "${hauls.sumOf { one -> one.length } / 60_000} min") },
+        { Tile("short scans", "${album.shortScans}", it, detail = "on ${album.days.size} ${if (album.days.size == 1) "day" else "days"}") },
+    )
+    Pair2(
+        { Tile("walked", metresText(hauls.sumOf { one -> one.walked }), it, Accent.EMERALD.color, detail = "while listening") },
+        { Tile("rode", metresText(hauls.sumOf { one -> one.rode }), it, Accent.EMERALD.color, detail = "while listening") },
+    )
+    Pair2(
+        { Tile("Bluetooth", countText(hauls.sumOf { one -> one.addresses }), it, Metro.Steel, detail = "addresses in the 10-minute scans") },
+        { Tile("Wi-Fi", countText(hauls.sumOf { one -> one.points }), it, Metro.Steel, detail = "access points in the 10-minute scans") },
+    )
+    Small("Added up scan by scan: what was heard in two scans counts twice, and a phone that changes its address too.")
 
     Heading("new types, scan by scan")
-    GrowthGraph(album.growth)
-    Small("Each bar is a scan, as tall as what was caught until then: ${album.caught.size} now. When it stays flat, go somewhere else.")
+    val growth = album.growth
+    Columns(growth.map { it.toDouble() }, { i -> "${hauls[i].whenText}: ${growth[i]} types, ${album.newIn(hauls[i].at).size} of them new" }, "types caught after each scan", newest = true)
+    Small("Each bar is a 10-minute scan, as tall as what was caught until then. When it stays flat, go somewhere else.")
     val all = album.outThere
     if (all == null) Small("From 5 scans on, it can be estimated how many types are still out there.")
     else {
@@ -224,17 +262,6 @@ fun AllTimeScreen(album: Album) = Page {
 private fun Record(text: String, haul: Haul) = Column {
     Text(text, fontSize = 20.sp)
     Small(haul.whenText)
-}
-
-@Composable
-private fun GrowthGraph(growth: List<Int>) = Canvas(Modifier.fillMaxWidth().height(120.dp).semantics { contentDescription = "Types caught after each scan: ${growth.joinToString()}" }) {
-    drawRect(Metro.Bar)
-    val step = size.width / growth.size.coerceAtLeast(10)
-    val most = (growth.maxOrNull() ?: 0).coerceAtLeast(1)
-    growth.forEachIndexed { i, count ->
-        val height = size.height * count / most
-        drawRect(Metro.Cobalt, Offset(i * step, size.height - height), Size((step * 0.86f).coerceAtLeast(1f), height))
-    }
 }
 
 /** A scan told in a few lines. What is new turns over, one after the other, the rarest last. */
@@ -300,7 +327,7 @@ private fun TurningTile(one: Species, turned: Boolean, modifier: Modifier, onCli
 @Composable
 private fun FindRow(find: Find, open: (String) -> Unit) {
     val count = find.sights.size + find.points.size
-    OpenRow(find.species.name, listOf(Say("${find.species.grade.label}, ${if (count == 1) "1 address" else "$count addresses"}", quiet = true))) { open("find ${find.species.id}") }
+    OpenRow(find.species.name, listOf(Say("${find.species.grade.label}, ${addresses(count)}", quiet = true))) { open("find ${find.species.id}") }
 }
 
 /** What in a scan was taken for it. */
@@ -315,13 +342,41 @@ fun FindScreen(id: String, around: Around, open: (String) -> Unit) = Page {
     Body(find.species.about)
     if (!find.sure) Small("Only one sign speaks for it, so it may be something else.")
     OpenRow("in the collection", listOf(Say("when and where it was found", quiet = true))) { open("species $id") }
+    val hidden by Hide.on.collectAsStateWithLifecycle()
+    find.place?.let { PlacesMap(listOf(Mark(0, "", it)), 0, hidden) }
+    FoundDetails(find, around, open)
+}
+
+/** Everything about the one heard best, and the way to the others. */
+@Composable
+private fun FoundDetails(find: Find, around: Around, open: (String) -> Unit) {
+    val hidden by Hide.on.collectAsStateWithLifecycle()
     val sights = remember(around, find) { find.sights.toHashSet().let { ids -> around.sights.filter { it.id in ids } }.sortedByDescending { it.level } }
-    val routers = remember(around, find) { find.points.toHashSet().let { ids -> if (ids.isEmpty()) emptyList() else routersOf(around.points).filter { box -> box.points.any { it.bssid in ids } } } }
-    Heading("heard in this scan")
-    (sights.take(MOST_ROWS)).forEach { sight -> SightRow(sight, around.at) { open("device ${sight.id}") } }
-    if (sights.size > MOST_ROWS) Small("and ${sights.size - MOST_ROWS} more, heard less well")
-    routers.take(MOST_ROWS).forEach { box -> OpenRow(nameOf(box), listOf(Say(nearness(box.nearest.level), quiet = true))) { open("router ${box.id}") } }
-    if (routers.size > MOST_ROWS) Small("and ${routers.size - MOST_ROWS} more, heard less well")
+    val boxes = remember(around) { routersOf(around.points) }
+    val routers = remember(boxes, find) { find.points.toHashSet().let { ids -> boxes.filter { box -> box.points.any { it.bssid in ids } } } }
+    val count = sights.size + routers.size
+    if (count > 1) Small("There are $count of them. This is the one heard best; the others are at the end.")
+    val best = sights.firstOrNull()
+    val box = routers.firstOrNull()
+    if (best != null) {
+        Body(best.title)
+        if (best.name != null) Body(best.meaning.title)
+        if (!hidden) find.species.modelIn(best.name)?.let { ModelSearch(it) }
+        DeviceDetails(best, around)
+    } else if (box != null) {
+        Body(nameOf(box))
+        if (!hidden) box.box?.let { listOfNotNull(it.maker, it.model).distinct().joinToString(" ") }?.ifEmpty { null }?.let { ModelSearch(it) }
+        RouterDetails(box, around, boxes)
+    }
+    if (count < 2) return
+    Heading("the others")
+    val moreSights = sights.drop(1)
+    val moreBoxes = if (best == null) routers.drop(1) else routers
+    moreSights.take(MOST_ROWS).forEach { sight -> SightRow(sight, around.at) { open("device ${sight.id}") } }
+    moreBoxes.take(MOST_ROWS).forEach { one -> OpenRow(nameOf(one), listOf(Say(nearness(one.nearest.level), quiet = true))) { open("router ${one.id}") } }
+    val left = (moreSights.size - MOST_ROWS).coerceAtLeast(0) + (moreBoxes.size - MOST_ROWS).coerceAtLeast(0)
+    if (left > 0) Small("and $left more, heard less well")
 }
 
 private const val MOST_ROWS = 40
+private const val FEW_ROWS = 6

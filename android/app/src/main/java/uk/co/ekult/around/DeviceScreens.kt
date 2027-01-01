@@ -77,57 +77,63 @@ fun DevicePage(id: String, around: Around, from: String, onBack: () -> Unit) {
         if (sight.paired) Body("Paired with this phone.")
         if (here == null) Body("Not heard any more, or it changed its address.", warning = true)
 
-        Heading("what it says")
-        val facts = sight.meaning.facts
-        if (facts.isEmpty()) Body("Nothing more that can be understood.")
-        facts.forEach { Body(it.text) }
-        sight.meaning.maker?.let { Small("Maker: $it") }
+        DeviceDetails(sight, around)
+    }
+}
 
-        Heading("can it be recognised?")
-        Body(recognition(sight))
+/** All that is known of it. Also in the collection. */
+@Composable
+fun DeviceDetails(sight: Sight, around: Around) {
+    Heading("what it says")
+    val facts = sight.meaning.facts
+    if (facts.isEmpty()) Body("Nothing more that can be understood.")
+    facts.forEach { Body(it.text) }
+    sight.meaning.maker?.let { Small("Maker: $it") }
 
-        Heading("signal")
-        if (sight.minutes != 0) {
-            Body("At its closest ${sight.nearness}, ${distanceText(sight.level)} (${sight.level} dBm)")
-            if (sight.levels.isEmpty()) {
-                MinuteBar(sight.minutes, around.at)
-                Small("One block for each minute, blue where it was heard.")
-            } else {
-                SignalGraph(sight.levels.take(stepsIn(around.at)).map { level -> level.takeIf { it != 0 } }, stepsIn(around.at))
-                Small("The whole scan, a bar for every 10 seconds: taller is stronger.")
-            }
-            around.route?.span(sight.levels)?.let { metres ->
-                Body(
-                    if (wentAlong(sight, around.route)) "It went along with you: it was close at places more than $ALONG_METRES m apart."
-                    else if (metres >= STAYED_METRES) "Heard at places up to $metres m apart. It was not close at both ends, so it may have stayed where it was."
-                    else "Heard only around one place.",
-                )
-            }
+    Heading("can it be recognised?")
+    Body(recognition(sight))
+
+    Heading("signal")
+    if (sight.minutes != 0) {
+        Body("At its closest ${sight.nearness}, ${distanceText(sight.level)} (${sight.level} dBm)")
+        if (sight.levels.isEmpty()) {
+            MinuteBar(sight.minutes, around.at)
+            Small("One block for each minute, blue where it was heard.")
         } else {
-            Body("${sight.nearness}, ${distanceText(sight.level)} (${sight.level} dBm)")
-            trendOf(sight.history)?.let { Body("It is ${it.label}, or you are.") }
-            SignalGraph(sight.history, HISTORY)
-            Small("The last minute: taller is stronger. Walk around and it grows when you come closer. Walls and pockets weaken it too.")
+            SignalGraph(sight.levels.take(stepsIn(around.at)).map { level -> level.takeIf { it != 0 } }, stepsIn(around.at))
+            Small("The whole scan, a bar for every 10 seconds: taller is stronger.")
         }
-        Small("The metres are a rough guess: walls, bodies and the strength of the sender are not known.")
-        Small("Heard ${sight.times} times in ${span(sight.last - sight.first)}. ${if (sight.connectable) "Others can connect to it." else "It only sends."}")
-
-        sight.meaning.doubt?.let {
-            Heading("what this does not prove")
-            Body(it)
+        around.route?.span(sight.levels)?.let { metres ->
+            Body(
+                if (wentAlong(sight, around.route)) "It went along with you: it was close at places more than $ALONG_METRES m apart."
+                else if (metres >= STAYED_METRES) "Heard at places up to $metres m apart. It was not close at both ends, so it may have stayed where it was."
+                else "Heard only around one place.",
+            )
         }
+    } else {
+        Body("${sight.nearness}, ${distanceText(sight.level)} (${sight.level} dBm)")
+        trendOf(sight.history)?.let { Body("It is ${it.label}, or you are.") }
+        SignalGraph(sight.history, HISTORY)
+        Small("The last minute: taller is stronger. Walk around and it grows when you come closer. Walls and pockets weaken it too.")
+    }
+    Small("The metres are a rough guess: walls, bodies and the strength of the sender are not known.")
+    Small("Heard ${sight.times} times in ${span(sight.last - sight.first)}. ${if (sight.connectable) "Others can connect to it." else "It only sends."}")
 
-        Heading("as received")
-        val adverts = sight.adverts
-        if (adverts == null) {
-            Small("Hidden, because names are hidden.")
-        } else {
-            Mono("address ${sight.address}")
-            adverts.flatMap { it.blocks }.distinctBy { it.type to it.data.hex() }.forEach { block ->
-                Column {
-                    Small(block.meaning)
-                    Mono("%02x  %s".format(block.type, block.data.hex()))
-                }
+    sight.meaning.doubt?.let {
+        Heading("what this does not prove")
+        Body(it)
+    }
+
+    Heading("as received")
+    val adverts = sight.adverts
+    if (adverts == null) {
+        Small("Hidden, because names are hidden.")
+    } else {
+        Mono("address ${sight.address}")
+        adverts.flatMap { it.blocks }.distinctBy { it.type to it.data.hex() }.forEach { block ->
+            Column {
+                Small(block.meaning)
+                Mono("%02x  %s".format(block.type, block.data.hex()))
             }
         }
     }

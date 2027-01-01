@@ -32,10 +32,28 @@ class Species(
         return if (firm > 0 && says != null && sight.name?.let(says::containsMatchIn) == true) firm + 1 else firm
     }
 
+    /** For a search. Many names mean other things too, so it says what it is about. */
+    val search get() = name.removeSuffix(" away from its owner") + if (family == Family.NET || id in ONLY_WIFI) "" else " bluetooth"
+
+    /**
+     * The model in the name of a device, for a search: only if the name begins as those of the product do, and without what looks like
+     * the number of this one device. Null if nothing more than the type itself is left.
+     */
+    fun modelIn(said: String?): String? {
+        if (said == null || says?.containsMatchIn(said) != true && !said.startsWith(name.substringBefore(' '), ignoreCase = true)) return null
+        val words = said.split(' ', '_', '-').filter { it.isNotEmpty() && !isSerial(it) }
+        return words.joinToString(" ").takeIf { words.size > 1 || words.any { word -> word.any(Char::isDigit) } }
+    }
+
     fun signs(one: Point, card: String?) = if (point(one)) 2 else if (isCard(card)) 1 else 0
 
     private fun isCard(card: String?) = card != null && cards.any { card.startsWith(it, ignoreCase = true) }
 }
+
+private val ONLY_WIFI = setOf("traffic", "carwifi")
+
+/** Five digits or more, or a longer mix of digits and A to F. */
+private fun isSerial(word: String) = word.count(Char::isDigit) >= 5 || Regex("(?=.*\\d)[0-9A-Fa-f:]{4,}").matches(word) && !Regex("\\d{1,4}").matches(word)
 
 /** Changes with the list below, so that the scans still there are read again. */
 const val RULES = 1

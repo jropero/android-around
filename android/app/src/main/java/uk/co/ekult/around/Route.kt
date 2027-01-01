@@ -1,5 +1,6 @@
 package uk.co.ekult.around
 
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -13,7 +14,9 @@ data class Fix(val t: Long, val lat: Double, val lon: Double, val accuracy: Floa
 
 /** Where the phone was when it heard something best: the thing itself may be tens of metres away. */
 @Serializable
-data class Place(val lat: Double, val lon: Double, val accuracy: Int)
+data class Place(val lat: Double, val lon: Double, val accuracy: Int) {
+    val text get() = "%.5f, %.5f".format(Locale.ROOT, lat, lon)
+}
 
 /** [levels]: as in [Heard]. Null without a good position at that time. */
 fun placeOf(levels: List<Int>, fixes: List<Fix>): Place? {

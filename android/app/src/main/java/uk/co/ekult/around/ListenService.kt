@@ -84,7 +84,7 @@ class ListenService : Service() {
         closeAll()
         save(recording)
         val around = Scanner.explain(this, recording, hide = false)
-        val fresh = withContext(Dispatchers.IO) { Collection.add(applicationContext, recording, around) }
+        val fresh = withContext(Dispatchers.IO) { Collection.add(applicationContext, recording, around, Scanner.tally(applicationContext, around)) }
         val tags = around.sights.count { it.meaning.airTag && it.meaning.kind == Kind.LOST }
         Log.i(TAG, "heard ${recording.heard.size} devices and ${recording.points.size} access points in ${recording.length / 1000} s")
         stopForeground(STOP_FOREGROUND_REMOVE)
