@@ -14,7 +14,7 @@ What your phone can hear around it, and you cannot: the Bluetooth devices and Wi
 - **Radar**: every device with its name, and a list of them, the nearest first. A tap on the legend shows only tags, things carried, other things or the unknown. The access points of the Wi-Fi network in use are squares.
 - **10 minutes of listening**, also with the screen off. Afterwards it plays as a film of two minutes: how many of each kind were around, who came and who went, what was nearest, and what happened when. With the way you walked, and what went along with you.
 - **A hunt**: a collection of almost 90 types of things, from common to legendary (a drone in flight, a forklift). With statistics of everything that was ever heard: kinds, makers, Wi-Fi, and the hours of the day. Each 10-minute scan gets a report with the rarest it heard, and what is new joins the collection, with the place where you heard it. How rare a type is was judged by hand.
-- **History**, if you switch it on: a scan of 30 seconds every 5 minutes in the background, and whole days to play and look back at.
+- **History**, if you switch it on: a scan of 30 seconds every 5 minutes in the background, and whole days to play and look back at. From the first page the last 10 minutes can also be played from those short scans, one after another, with the clock skipping the gaps.
 
 ## Privacy
 

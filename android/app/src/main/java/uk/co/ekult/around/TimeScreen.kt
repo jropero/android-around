@@ -92,21 +92,27 @@ private fun textAt(ms: Long, format: DateTimeFormatter) = Instant.ofEpochMilli(m
 fun TimeScreen(
     whole: Around, scan: Kept?, all: List<Kept>, step: Int, onStep: (Int) -> Unit, onScan: (Kept) -> Unit,
     onDevice: (String) -> Unit, onGroup: (Group) -> Unit, onList: () -> Unit,
+    clock: ((Float) -> Long)? = null, title: String? = null, pickable: Boolean = true,
 ) {
     val film by produceState<Film?>(null, whole) { value = if (whole.sights.isEmpty()) null else withContext(Dispatchers.Default) { Film(whole) } }
     val ready = film
-    if (scan == null || ready == null) {
+    if ((scan == null && title == null) || ready == null) {
         Page {
             Title("travel in time")
             Body(
-                if (scan == null) "The scan is not there any more."
-                else whole.problems.firstOrNull() ?: if (whole.at > 0 && whole.sights.isEmpty()) "Nothing was heard in this scan." else "Reading…",
+                when {
+                    scan == null && title == null -> "The scan is not there any more."
+                    whole.problems.isNotEmpty() -> whole.problems.first()
+                    whole.at > 0 && whole.sights.isEmpty() -> "Nothing was heard in this scan."
+                    else -> "Reading…"
+                },
             )
         }
         return
     }
     FullScreen()
-    key(ready) { Player(ready, scan, all, step.coerceIn(0, ready.steps - 1), onStep, onScan, onDevice, onGroup, onList) }
+    val realAt: (Float) -> Long = clock ?: { t -> (scan?.at ?: 0L) + t.toLong() }
+    key(ready) { Player(ready, scan, all, step.coerceIn(0, ready.steps - 1), onStep, onScan, onDevice, onGroup, onList, realAt, title, pickable) }
 }
 
 /** Without Android's bars while the film is open; a swipe from the edge shows them for a moment. */
@@ -124,8 +130,9 @@ private fun FullScreen() {
 
 @Composable
 private fun Player(
-    film: Film, scan: Kept, all: List<Kept>, step: Int, onStep: (Int) -> Unit, onScan: (Kept) -> Unit,
+    film: Film, scan: Kept?, all: List<Kept>, step: Int, onStep: (Int) -> Unit, onScan: (Kept) -> Unit,
     onDevice: (String) -> Unit, onGroup: (Group) -> Unit, onList: () -> Unit,
+    realAt: (Float) -> Long, title: String?, pickable: Boolean,
 ) {
     val last = film.steps - 1
     // Opened to be played; when one comes back to it, it stays where it was.
@@ -169,21 +176,27 @@ private fun Player(
     }
 
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER), Arrangement.SpaceBetween) {
-            Column {
-                val clock by remember { derivedStateOf { textAt(scan.at + time.toLong(), CLOCK) } }
+        Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER), Arrangement.spacedBy(10.dp), Alignment.Top) {
+            Column(Modifier.weight(1f)) {
+                val clock by remember { derivedStateOf { textAt(realAt(time), CLOCK) } }
                 Text(clock, color = Metro.Head, fontSize = 46.sp, lineHeight = 50.sp, fontWeight = FontWeight.Light)
-                Box(Modifier.tap(!playing, "choose another scan") { choosing = !choosing }.heightIn(min = 40.dp), Alignment.CenterStart) {
-                    Small(textAt(scan.at, DAY) + if (playing) "" else if (choosing) ", close" else ", other scans ›", Metro.Ink)
+                if (title != null) {
+                    Box(Modifier.heightIn(min = 40.dp), Alignment.CenterStart) {
+                        Text(title, color = Metro.Ink, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else if (scan != null) {
+                    Box(Modifier.tap(!playing && pickable, "choose another scan") { choosing = !choosing }.heightIn(min = 40.dp), Alignment.CenterStart) {
+                        Small(textAt(scan.at, DAY) + if (playing) "" else if (choosing) ", close" else ", other scans ›", Metro.Ink)
+                    }
                 }
             }
             Column(Modifier.padding(top = 6.dp), horizontalAlignment = Alignment.End) {
                 val devices by remember { derivedStateOf { film.presentAt(time).roundToInt() } }
-                Text("$devices devices", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Light)
+                Text("$devices devices", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Light, maxLines = 1, softWrap = false)
                 film.paceText(now)?.let { Small(it, Metro.Ink) }
             }
         }
-        if (choosing) Box(Modifier.padding(horizontal = GUTTER)) { ScanPicker(scan, all, onScan) }
+        if (choosing && pickable && scan != null) Box(Modifier.padding(horizontal = GUTTER)) { ScanPicker(scan, all, onScan) }
         Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER), Arrangement.spacedBy(6.dp)) {
             CountBox("${film.newLately[now]} new in 30 s", Accent.CYAN.color, Modifier.weight(1f))
             CountBox("${film.goneLately[now]} gone in 30 s", Metro.Steel, Modifier.weight(1f))
@@ -203,10 +216,10 @@ private fun Player(
             }
             Timeline(film, { time }, now) { at, done -> rest(at, done) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Small(textAt(scan.at, START))
+                Small(textAt(realAt(0f), START))
                 if (film.pace.any { it != null }) Legend(Accent.GREEN.color, "you move")
                 if (film.tags.isNotEmpty()) Legend(Metro.Amber, "AirTag")
-                Small(textAt(scan.at + film.steps * STEP_MS, START))
+                Small(textAt(realAt(film.steps * STEP_MS.toFloat()), START))
             }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 PlayerButton("‹", "10 seconds back", Modifier.weight(1f)) { rest(now - 1) }
@@ -272,8 +285,9 @@ fun Legend(color: Color, text: String) = Row(verticalAlignment = Alignment.Cente
 
 /** Everything about the moment where the film was stopped. */
 @Composable
-fun MomentScreen(whole: Around, moment: Around, scan: Kept?, step: Int, rows: @Composable () -> Unit) = Page {
-    Title(if (scan == null) "that moment" else "at ${textAt(scan.at + Film.restAt(step).toLong(), CLOCK)}")
+fun MomentScreen(whole: Around, moment: Around, scan: Kept?, step: Int, at: Long? = null, rows: @Composable () -> Unit) = Page {
+    val whenAt = at ?: scan?.let { it.at + Film.restAt(step).toLong() }
+    Title(if (whenAt == null) "that moment" else "at ${textAt(whenAt, CLOCK)}")
     whole.route?.walkedAt(Route.middle(step))?.let { Small("$it m walked until then") }
     rows()
     whole.route?.let { RouteView(it, whole, moment, step) }

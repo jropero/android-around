@@ -35,7 +35,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -58,6 +62,8 @@ private const val DAYS = "history"
 private const val TIME = "time"
 /** Behind the film: all that was heard in the moment where it was stopped. */
 private const val MOMENT = "moment"
+/** The film of several short scans: followed by their start times. */
+private const val LAST = "last "
 private const val ALONG = "along"
 private const val ALWAYS = "always"
 /** The collection of types. Behind a recording: "report", "find wilo". */
@@ -112,6 +118,8 @@ fun HomeScreen() {
     val back = { path = path.dropLast(1).dropLastWhile { it.startsWith(VIA) } }
     if (path.size > 1) BackHandler(onBack = back)
     val page = path.last()
+    val lastToken = path.asReversed().firstNotNullOfOrNull(::lastOf)
+    val lastKey = lastToken?.joinToString(",")
     // Behind the page of a recording, everything is about that recording.
     val chosen = path.asReversed().firstNotNullOfOrNull(::scanOf)?.let { at -> kept.find { it.at == at } ?: days.find { it.at == at }?.kept }
     val recorded by produceState<Around?>(null, chosen, hidden) {
@@ -121,10 +129,30 @@ fun HomeScreen() {
                 ?: Around(recorded = true, problems = listOf("This scan cannot be read. Its file may be damaged."))
         }
     }
-    val whole = if (path.any { scanOf(it) != null }) recorded ?: Around(recorded = true) else now
-    var step by rememberSaveable(chosen?.at) { mutableIntStateOf(0) }
+    // The last 10 minutes from the short scans of the history, one after another.
+    val snapsReady = lastToken?.let { ids -> ids.all { id -> days.any { it.at == id } } } ?: false
+    val recent by produceState<Recent?>(null, lastKey, hidden, snapsReady) {
+        value = null
+        if (lastToken != null) {
+            value = withContext(Dispatchers.IO) {
+                val loaded = lastToken.mapNotNull { at ->
+                    val snap = days.find { it.at == at } ?: return@mapNotNull null
+                    History.read(context, snap.at, log = false)?.let { recording ->
+                        (snap.at to recording.length) to Scanner.explain(context, recording, hidden)
+                    }
+                }
+                Recent.of(loaded.map { it.first }, loaded.map { it.second })
+            }
+        }
+    }
+    val whole = when {
+        lastToken != null -> recent?.around ?: Around(recorded = true)
+        path.any { scanOf(it) != null } -> recorded ?: Around(recorded = true)
+        else -> now
+    }
+    var step by rememberSaveable(chosen?.at, lastKey) { mutableIntStateOf(0) }
     // Behind the page of the time, only about the moment chosen there.
-    val around = remember(whole, step, TIME in path) { if (TIME in path) whole.at(step) else whole }
+    val around = remember(whole, step, TIME in path, lastKey) { if (TIME in path || lastKey != null) whole.at(step) else whole }
     val from = path.dropLast(1).lastOrNull { !it.startsWith(VIA) }?.let(::titleOf).orEmpty()
     // Each page comes back where it was left.
     rememberSaveableStateHolder().SaveableStateProvider(path.joinToString("|")) {
@@ -137,7 +165,17 @@ fun HomeScreen() {
                 // The same page about another scan.
                 { other -> path = path.map { if (it.startsWith(RECORDED)) RECORDED + other.at else it } }, { open("device $it") }, { open(if (it == Group.WIFI) WIFI else "group ${it.name}") }, { open(MOMENT) },
             )
-            page == MOMENT -> MomentScreen(whole, around, chosen, step) { Found(around, open) }
+            page.startsWith(LAST) -> TimeScreen(
+                whole, null, emptyList(), step, { step = it }, {},
+                { open("device $it") }, { open(if (it == Group.WIFI) WIFI else "group ${it.name}") }, { open(MOMENT) },
+                clock = { at -> recent?.clock(at) ?: 0L },
+                title = recent?.let { "${it.scans} short scans of 30 s; gaps skipped" } ?: "last 10 minutes",
+                pickable = false,
+            )
+            page == MOMENT -> MomentScreen(
+                whole, around, chosen, step,
+                at = if (lastKey != null) recent?.clock(Film.restAt(step)) else null,
+            ) { Found(around, open) }
             page == RADAR -> RadarScreen(around, { open("router $it") }) { open("device $it") }
             page == WIFI -> WifiScreen(around) { open("router $it") }
             page == USE -> UseScreen(around) { open("router $it") }
@@ -181,7 +219,11 @@ fun HomeScreen() {
                 DevicePage(id, if (around.sights.any { it.id == id }) around else whole, from, back)
             }
             page.startsWith("router ") -> RouterPage(page.removePrefix("router "), around, from, back)
-            else -> Now(around, finished(kept), { path = path + (RECORDED + it.at) + TIME }, open)
+            else -> Now(
+                around, finished(kept), { path = path + (RECORDED + it.at) + TIME },
+                { scans -> if (scans.isNotEmpty()) path = path + (LAST + scans.joinToString(",") { it.at.toString() }) },
+                open,
+            )
         }
     }
 }
@@ -196,7 +238,14 @@ private fun finished(kept: List<Kept>): List<Kept> {
 /** The start of the scan that the pages behind this one are about. */
 private fun scanOf(page: String) = listOf(RECORDED, VIA).firstNotNullOfOrNull { if (page.startsWith(it)) page.removePrefix(it).toLongOrNull() else null }
 
-private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(page.removePrefix("kind ")).label else if (page.startsWith("group ")) Group.valueOf(page.removePrefix("group ")).label else if (page.startsWith(RECORDED)) "the scan" else if (page.startsWith(FIND)) speciesOf(page.removePrefix(FIND))?.name.orEmpty() else if (page.startsWith(SPECIES_PAGE)) speciesOf(page.removePrefix(SPECIES_PAGE))?.name.orEmpty() else when (page) {
+/** The starts of the short scans of a film of the last minutes, or null. */
+private fun lastOf(page: String): List<Long>? =
+    if (page.startsWith(LAST)) page.removePrefix(LAST).split(',').mapNotNull { it.toLongOrNull() }.takeIf { it.isNotEmpty() } else null
+
+private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+private fun clockAt(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(CLOCK)
+
+private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(page.removePrefix("kind ")).label else if (page.startsWith("group ")) Group.valueOf(page.removePrefix("group ")).label else if (page.startsWith(RECORDED)) "the scan" else if (page.startsWith(LAST)) "last 10 minutes" else if (page.startsWith(FIND)) speciesOf(page.removePrefix(FIND))?.name.orEmpty() else if (page.startsWith(SPECIES_PAGE)) speciesOf(page.removePrefix(SPECIES_PAGE))?.name.orEmpty() else when (page) {
     KNOWN -> "can be recognised"
     AIRTAGS -> "AirTags"
     WIFI -> "networks"
@@ -211,13 +260,16 @@ private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(p
 }
 
 @Composable
-private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, open: (String) -> Unit) {
+private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlayLast: (List<Snap>) -> Unit, open: (String) -> Unit) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val until by ListenService.until.collectAsStateWithLifecycle()
     // It works without notifications too, so the answer does not matter.
     val ask = rememberLauncherForActivityResult(RequestPermission()) { ListenService.start(context) }
     val hidden by Hide.on.collectAsStateWithLifecycle()
+    val on by History.on.collectAsStateWithLifecycle()
+    val days by History.all.collectAsStateWithLifecycle()
+    val recent = remember(days) { Recent.lastTen(days, System.currentTimeMillis()) }
     Column(Modifier.safeDrawingPadding()) {
         LoadingDots(around.sights.isEmpty() || around.wifiAt == null)
         Column(
@@ -226,14 +278,12 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, open: 
         ) {
             Title("around you now")
             around.problems.forEach { Body(it, warning = true) }
-            ListenBlock(kept, onPlay) { open(RECORDINGS) }
+            ListenBlock(kept, recent, onPlay, { onPlayLast(Recent.lastTen(days, System.currentTimeMillis())) }) { open(RECORDINGS) }
             val album by Collection.album.collectAsStateWithLifecycle()
             OpenRow(
                 "collection: ${album.caught.size} of ${SPECIES.size}",
                 listOf(Say(album.hauls.lastOrNull()?.let { "new in the last scan: ${freshText(album.newIn(it.at))}" } ?: "a hunt for rare things: a 10-minute scan starts it", quiet = album.hauls.isEmpty())),
             ) { open(ALBUM) }
-            val on by History.on.collectAsStateWithLifecycle()
-            val days by History.all.collectAsStateWithLifecycle()
             val today = remember(days) { days.count { it.day == LocalDate.now() } }
             OpenRow("history", listOf(Say(if (on) "a short scan every $SNAP_MINUTES minutes, $today today" else "off: it can scan every $SNAP_MINUTES minutes by itself", quiet = !on))) { open(DAYS) }
             Found(around, open)
@@ -286,7 +336,7 @@ private fun Found(around: Around, open: (String) -> Unit) {
 
 /** How long the 10 minutes still take, or what they found. Nothing before the first time: the bar starts it. */
 @Composable
-private fun ListenBlock(kept: List<Kept>, onPlay: (Kept) -> Unit, onOpen: () -> Unit) {
+private fun ListenBlock(kept: List<Kept>, recent: List<Snap>, onPlay: (Kept) -> Unit, onPlayLast: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     val until by ListenService.until.collectAsStateWithLifecycle()
     val end = until
@@ -304,9 +354,18 @@ private fun ListenBlock(kept: List<Kept>, onPlay: (Kept) -> Unit, onOpen: () -> 
         }
         return
     }
-    val last = kept.firstOrNull() ?: return
-    OpenRow("play the last ${span(last.length)}", listOf(Say("${last.whenText}, ${last.devices} addresses"))) { onPlay(last) }
-    OpenRow("all scans: ${kept.size}", listOf(Say("each with what it heard in total", quiet = true))) { onOpen() }
+    kept.firstOrNull()?.let { last ->
+        OpenRow("play the last ${span(last.length)}", listOf(Say("${last.whenText}, ${last.devices} addresses"))) { onPlay(last) }
+    }
+    if (recent.isNotEmpty()) {
+        val first = recent.first()
+        val last = recent.last()
+        OpenRow(
+            "play the last 10 minutes from the 5-minute scans",
+            listOf(Say("${recent.size} short scans, ${clockAt(first.at)} to ${clockAt(last.at + last.length)}")),
+        ) { onPlayLast() }
+    }
+    if (kept.isNotEmpty()) OpenRow("all scans: ${kept.size}", listOf(Say("each with what it heard in total", quiet = true))) { onOpen() }
 }
 
 @Composable
