@@ -29,6 +29,15 @@ class SnapTest {
         assertEquals(day.plusDays(1).atTime(0, 0), nextSnap(day.atTime(23, 57)))
     }
 
+    @Test fun gpsEveryFifteenMinutes() {
+        val day = LocalDate.of(2027, 2, 3)
+        assertTrue(gpsForShort(day.atTime(9, 0)))
+        assertTrue(gpsForShort(day.atTime(9, 15)))
+        assertTrue(gpsForShort(day.atTime(9, 45)))
+        assertFalse(gpsForShort(day.atTime(9, 5)))
+        assertFalse(gpsForShort(day.atTime(9, 20)))
+    }
+
     @Test fun nightsOfTheTrialStayFree() {
         assertEquals(LocalDateTime.of(2027, 1, 1, 7, 0), nextSnap(LocalDateTime.of(2026, 12, 31, 23, 56)))
         assertEquals(LocalDateTime.of(2027, 1, 7, 7, 0), nextSnap(LocalDateTime.of(2027, 1, 7, 3, 12)))

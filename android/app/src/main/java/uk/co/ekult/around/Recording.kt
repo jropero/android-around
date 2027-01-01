@@ -27,6 +27,18 @@ class Recording(val at: Long, val length: Long, val heard: List<Heard>, val poin
 
 fun Recording.withLog(file: File) = Recording(at, length, heard, points, fixes, readLog(file))
 
+/** The text of a raw log, as far as a cut-off one can be read. Null if it cannot be read at all. */
+fun rawText(file: File): String? = runCatching {
+    GZIPInputStream(file.inputStream()).bufferedReader().use { reader ->
+        buildString {
+            while (true) {
+                val line = runCatching { reader.readLine() }.getOrNull() ?: break
+                append(line).append('\n')
+            }
+        }
+    }
+}.getOrNull()
+
 /** Null without one (the first scan). One that was cut off is read as far as it goes. */
 private fun readLog(file: File): Raw? = runCatching {
     GZIPInputStream(file.inputStream()).bufferedReader().use { reader -> rawOf(generateSequence { runCatching { reader.readLine() }.getOrNull() }) }
@@ -50,7 +62,7 @@ private class Saved(val at: Long, val length: Long, val devices: List<Device>, v
     class Ap(
         val ssid: String, val bssid: String, val level: Int, val frequency: Int, val generation: Int? = null, val capabilities: String,
         /** Number and data. */
-        val elements: List<Pair<Int, String>>, val levels: List<Int> = emptyList(),
+        val elements: List<Pair<Int, String>>, val levels: List<Int> = emptyList(), val inUse: Boolean = false,
     )
 }
 
@@ -60,7 +72,7 @@ fun Recording.toText(): String = json.encodeToString(
     Saved(
         at, length,
         heard.map { Saved.Device(it.address, it.addressKind, it.name, it.paired, it.connectable, it.level, it.first, it.last, it.times, it.minutes, it.adverts.map { a -> a.bytes.hex() }, it.levels) },
-        points.map { Saved.Ap(it.ssid, it.bssid, it.level, it.frequency, it.generation, it.capabilities, it.elements.map { (id, data) -> id to data.hex() }, it.levels) },
+        points.map { Saved.Ap(it.ssid, it.bssid, it.level, it.frequency, it.generation, it.capabilities, it.elements.map { (id, data) -> id to data.hex() }, it.levels, it.inUse) },
         fixes,
     ),
 )
@@ -74,7 +86,7 @@ fun recordingOf(text: String, now: Long): Recording? = runCatching {
         saved.devices.map {
             Heard(it.address, it.kind, it.name, it.paired, it.connectable, it.level, it.first, it.last, it.times, it.adverts.map { a -> Advert(a.unhex()) }, emptyList(), it.minutes, it.levels)
         },
-        saved.points.map { Point(it.ssid, it.bssid, it.level, it.frequency, it.generation, it.capabilities, it.elements.map { (id, data) -> id to data.unhex() }, it.levels) },
+        saved.points.map { Point(it.ssid, it.bssid, it.level, it.frequency, it.generation, it.capabilities, it.elements.map { (id, data) -> id to data.unhex() }, it.levels, it.inUse) },
         saved.fixes,
     )
 }.getOrNull()
@@ -129,6 +141,8 @@ object Recordings {
     }
 
     fun openLog(context: Context, at: Long) = RawLog(File(folder(context), "$at$LOG"), at)
+
+    fun logText(context: Context, at: Long): String? = rawText(File(folder(context), "$at$LOG"))
 
     /** [log]: also what its raw log adds, which takes longer. */
     fun read(context: Context, at: Long, log: Boolean = true): Recording? =

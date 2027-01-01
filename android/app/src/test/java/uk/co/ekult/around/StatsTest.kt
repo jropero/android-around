@@ -52,6 +52,16 @@ class StatsTest {
         assertNull(album.outThere)
     }
 
+    @Test fun aDayKeepsItsLedgerForGood() {
+        val one = Short(at(1, 8), Tally(), emptyList(), Ledger(scans = 1, states = 1, screensOn = 1, networks = mapOf("wifi" to 1)))
+        val two = Short(at(1, 8, 5), Tally(), emptyList(), Ledger(scans = 1, states = 1, charging = 1, networks = mapOf("wifi" to 1)))
+        val day = listOf(one, two).fold(emptyList<DayTally>()) { all, s -> all.with(s) }.single()
+        assertEquals(2, day.ledger.scans)
+        assertEquals(1, day.ledger.screensOn)
+        assertEquals(1, day.ledger.charging)
+        assertEquals(mapOf("wifi" to 2), day.ledger.networks)
+    }
+
     @Test fun parts() {
         assertEquals(listOf(Part("B", 3, 75.0), Part("A", 1, 25.0)), partsOf(mapOf("A" to 1, "B" to 3, "C" to 0)))
         assertEquals("under 1%", percentText(0.4))

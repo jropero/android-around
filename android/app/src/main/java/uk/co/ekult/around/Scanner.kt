@@ -136,6 +136,8 @@ object Scanner {
         val tracks = HashMap<String, Track>()
         val points = HashMap<String, Point>()
         val pointLevels = HashMap<String, IntArray>()
+        /** The access point last written as the connected one. */
+        var own: String? = null
 
         fun step(now: Long) = ((now - start) / STEP_MS).toInt().coerceIn(0, STEPS - 1)
     }
@@ -226,8 +228,17 @@ object Scanner {
                 tape?.let { tape ->
                     // As received: the pages fill the gaps (see Point.recentAt).
                     wifi.latest.forEach { p ->
-                        tape.points.merge(p.bssid, p) { a, b -> if (b.level >= a.level) b else a }
+                        val old = tape.points[p.bssid]
+                        val merged = (if (old == null || p.level >= old.level) p else old).copy(inUse = p.inUse || old?.inUse == true)
+                        tape.points[p.bssid] = merged
                         tape.pointLevels.getOrPut(p.bssid) { IntArray(STEPS) }[tape.step(now)] = p.level
+                    }
+                    val own = wifi.latest.firstOrNull { it.inUse }
+                    if (own != null && own.bssid != tape.own) {
+                        tape.own = own.bssid
+                        tape.points.replaceAll { _, p -> if (p.bssid != own.bssid && p.inUse) p.copy(inUse = false) else p }
+                        tape.points[own.bssid] = (tape.points[own.bssid] ?: own).copy(inUse = true)
+                        tape.log.line("o", now - tape.start, own.bssid, own.ssid, own.level, own.frequency, own.capabilities)
                     }
                 }
                 val hide = Hide.on.value
@@ -382,7 +393,10 @@ private class Wifi(private val context: Context, private val onResults: (List<Wi
                 @Suppress("DEPRECATION") // there is no other way, and it still works
                 val asked = manager.startScan()
                 problem = if (!asked && !manager.isWifiEnabled && !manager.isScanAlwaysAvailable) "Wi-Fi is off." else null
-                delay(WIFI_EVERY_MS)
+                // Results come a few seconds after asking; a short scan lasts 30 s.
+                delay(4_000)
+                read()
+                delay(WIFI_EVERY_MS - 4_000)
                 read()
             }
         }
@@ -394,10 +408,10 @@ private class Wifi(private val context: Context, private val onResults: (List<Wi
     private fun read() {
         val now = SystemClock.elapsedRealtime()
         val fresh = manager.scanResults.filter { now - it.timestamp / 1000 < WIFI_FRESH_MS }
-        if (fresh.isEmpty() && at == null) return
+        val own = ownPoint()
+        if (fresh.isEmpty() && own == null && at == null) return
         onResults(fresh)
         val heard = fresh.map { it.timestamp / 1000 to pointOf(it) }
-        val own = ownPoint()
         // Android's list may leave out the very network that is in use.
         val all = if (own == null) heard else heard.filter { it.second.bssid != own.bssid } + (now to own)
         latest = all.map { it.second }

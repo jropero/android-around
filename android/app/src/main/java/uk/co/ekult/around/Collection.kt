@@ -3,6 +3,8 @@ package uk.co.ekult.around
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -19,7 +21,7 @@ class Catch(val id: String, val sure: Boolean, val count: Int, val place: Place?
 class Haul(
     val at: Long, val length: Long, val walked: Int, val rode: Int, val addresses: Int, val points: Int,
     /** The most in 10 seconds: the fewest devices there can have been. Null if not known. */
-    val most: Int?, val finds: List<Catch>, val rules: Int = RULES, val tally: Tally? = null,
+    val most: Int?, val finds: List<Catch>, val rules: Int = RULES, val tally: Tally? = null, val ledger: Ledger = Ledger(),
 ) {
     val whenText get() = Kept(at, length, addresses).whenText
 }
@@ -30,10 +32,13 @@ class Saving(val since: Long = 0, val hauls: List<Haul> = emptyList(), val days:
 
 fun catchesOf(around: Around) = around.finds.map { Catch(it.species.id, it.sure, it.sights.size + it.points.size, it.place) }
 
-fun haulOf(at: Long, around: Around, tally: Tally? = null) = Haul(
+fun haulOf(at: Long, around: Around, tally: Tally? = null, ledger: Ledger = Ledger()) = Haul(
     at, around.at, around.route?.pace?.walked ?: 0, around.route?.pace?.rode ?: 0, around.sights.size, around.points.size, mostAtOnce(around.sights)?.second,
-    catchesOf(around), tally = tally,
+    catchesOf(around), tally = tally, ledger = ledger,
 )
+
+private fun withLedger(day: DayTally, ledger: Ledger) = DayTally(day.day, day.scans, day.sum, day.hours, day.finds, ledger)
+private fun withLedger(haul: Haul, ledger: Ledger) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, ledger)
 
 /** The step with the most of them, and how many. */
 fun mostAtOnce(sights: List<Sight>): Pair<Int, Int>? {
@@ -141,7 +146,8 @@ object Collection {
     fun add(context: Context, recording: Recording, around: Around, tally: Tally): List<Species> {
         val old = load(context)
         if (recording.at < old.since) return emptyList()
-        runCatching { save(context, Saving(old.since, old.hauls.filter { it.at != recording.at } + haulOf(recording.at, around, tally), old.days, old.shortUntil)) }
+        val ledger = Recordings.logText(context, recording.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1)
+        runCatching { save(context, Saving(old.since, old.hauls.filter { it.at != recording.at } + haulOf(recording.at, around, tally, ledger), old.days, old.shortUntil)) }
             .onFailure { Log.w("Around", "the collection was not saved", it) }
         return state.value.newIn(recording.at)
     }
@@ -160,7 +166,30 @@ object Collection {
 
     /** The scans that are not in it yet, or were read with an older list. */
     suspend fun fill(context: Context, kept: List<Kept>, snaps: List<Snap>) = filling.withLock {
-        val old = load(context)
+        var old = load(context)
+        // Older days have no state and sensor counts yet: read their raw logs once while they are still there.
+        runCatching {
+            val byDay = snaps.groupBy { Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate().toString() }
+            var changed = false
+            val days = old.days.map { day ->
+                if (day.ledger.scans > 0 || day.scans == 0) return@map day
+                val mine = byDay[day.day].orEmpty()
+                if (mine.isEmpty()) return@map day
+                val ledger = mine.fold(Ledger()) { all, snap ->
+                    all + (History.logText(context, snap.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1))
+                }
+                changed = true
+                withLedger(day, ledger)
+            }
+            val hauls = old.hauls.map { haul ->
+                if (haul.ledger.scans > 0) return@map haul
+                val ledger = Recordings.logText(context, haul.at)?.let { ledgerOf(it.lineSequence()) } ?: return@map haul
+                changed = true
+                withLedger(haul, ledger)
+            }
+            if (changed) save(context, Saving(old.since, hauls, days, old.shortUntil))
+        }.onFailure { Log.w("Around", "the older summaries were not added", it) }
+        old = saving ?: old
         val known = old.hauls.filter { it.rules == RULES && it.tally != null }.mapTo(HashSet()) { it.at }
         val long = kept.filter { it.at >= old.since && it.at !in known && it.at != Scanner.tapeAt }.sortedBy { it.at }
         val short = snaps.filter { it.at > old.shortUntil && it.at >= old.since && it.at != Scanner.tapeAt }.sortedBy { it.at }
@@ -177,7 +206,8 @@ object Collection {
                 addShort(context, some.mapNotNull { snap ->
                     History.read(context, snap.at, log = false)?.let { recording ->
                         val around = Scanner.explain(context, recording, hide = false)
-                        Short(snap.at, Scanner.tally(context, around), catchesOf(around))
+                        val ledger = History.logText(context, snap.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1)
+                        Short(snap.at, Scanner.tally(context, around), catchesOf(around), ledger)
                     }.also { left.value-- }
                 })
             }

@@ -50,14 +50,14 @@ class Hour(val scans: Int = 0, val addresses: Int = 0)
 @Serializable
 class DayCatch(val at: Long, val sure: Boolean, val scans: Int, val count: Int)
 
-/** The short scans of a day, added up: one by one they would be too many to keep for good. */
+/** The short scans of a day, added up: one by one they would be too many to keep for good. [ledger]: phone state and sensors. */
 @Serializable
-class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap()) {
+class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap(), val ledger: Ledger = Ledger()) {
     val date: LocalDate get() = LocalDate.parse(day)
 }
 
 /** A short scan, already counted. */
-class Short(val at: Long, val tally: Tally, val finds: List<Catch>)
+class Short(val at: Long, val tally: Tally, val finds: List<Catch>, val ledger: Ledger = Ledger())
 
 fun List<DayTally>.with(short: Short): List<DayTally> {
     val local = Instant.ofEpochMilli(short.at).atZone(ZoneId.systemDefault())
@@ -72,7 +72,7 @@ fun List<DayTally>.with(short: Short): List<DayTally> {
             else -> DayCatch(before.at, before.sure, before.scans + 1, maxOf(before.count, one.count))
         })
     }
-    val new = DayTally(day, old.scans + 1, old.sum + short.tally, old.hours + (local.hour to Hour(hour.scans + 1, hour.addresses + short.tally.addresses)), finds)
+    val new = DayTally(day, old.scans + 1, old.sum + short.tally, old.hours + (local.hour to Hour(hour.scans + 1, hour.addresses + short.tally.addresses)), finds, old.ledger + short.ledger)
     return (filter { it.day != day } + new).sortedBy { it.day }
 }
 

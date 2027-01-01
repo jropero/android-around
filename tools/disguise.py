@@ -135,6 +135,8 @@ def log(source, target, at):
                         p[i] = f"{m[1]}/{m[2]}/{element(int(m[1]), bytes.fromhex(m[3]), ssid).hex()}"
                     else:
                         p[i] = ""
+            elif p[0] == "o":
+                p[2], p[3] = address(p[2]), network(p[3])
             elif p[0] == "l":
                 p[2] = address(p[2])
             elif p[0] == "c":
@@ -149,7 +151,7 @@ def log(source, target, at):
                 # Where the satellites stand would tell the place.
                 sky = [one.split(":") for one in p[2:]]
                 p[2:] = [":".join([s[0], str(scramble(s[1].encode())[0]), s[2], str(scramble(s[3].encode())[0] % 90), str(scramble(s[4].encode())[0]), s[5]]) for s in sky if len(s) == 6]
-            elif p[0] not in ("b", "w", "m", "r"):
+            elif p[0] not in ("b", "w", "m", "r", "x", "a", "y", "i"):
                 continue  # a new kind of line: not without looking at what it says
             out.write("\t".join(p) + "\n")
 

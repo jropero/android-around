@@ -1,7 +1,10 @@
 package uk.co.ekult.around
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -9,8 +12,13 @@ import android.hardware.SensorManager
 import android.location.GnssStatus
 import android.location.LocationListener
 import android.location.LocationManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.telephony.CellInfo
 import android.telephony.TelephonyManager
@@ -22,8 +30,16 @@ import kotlinx.coroutines.launch
 private const val CELLS_EVERY_MS = 10_000L
 private const val SKY_EVERY_MS = 10_000L
 private const val SENSOR_US = 1_000_000
+private const val FAST_US = 200_000
+private val EVERY_MS = mapOf(
+    Sensor.TYPE_ACCELEROMETER to 200L, Sensor.TYPE_GYROSCOPE to 200L, Sensor.TYPE_MAGNETIC_FIELD to 1000L,
+    Sensor.TYPE_ROTATION_VECTOR to 1000L, Sensor.TYPE_LIGHT to 1000L,
+)
 
-/** During a scan, everything that is not Bluetooth or Wi-Fi: the own way, satellites, mobile network cells, magnetic field. */
+/**
+ * During a scan, everything that is not Bluetooth or Wi-Fi: the own way, satellites, mobile network cells, magnetic field,
+ * acceleration and turn, light, and the state of the phone (screen, battery, network, location, Bluetooth, Wi-Fi).
+ */
 @SuppressLint("MissingPermission") // checked before the first page
 class Senses(private val context: Context, private val log: RawLog, private val start: Long, private val gps: Boolean = true) {
     private val location = context.getSystemService(LocationManager::class.java)
@@ -58,24 +74,61 @@ class Senses(private val context: Context, private val log: RawLog, private val 
     private val onSensor = object : SensorEventListener {
         private val last = HashMap<Int, Long>()
         override fun onSensorChanged(event: SensorEvent) {
-            // The wish for one per second is only a hint to Android.
+            val type = event.sensor.type
             val t = since(event.timestamp / 1_000_000)
-            if (t - (last[event.sensor.type] ?: -1000) < 900) return
-            last[event.sensor.type] = t
-            log.line(if (event.sensor.type == Sensor.TYPE_MAGNETIC_FIELD) "m" else "r", t, *event.values.take(4).toTypedArray())
+            val every = EVERY_MS[type] ?: 1000L
+            if (t - (last[type] ?: -every) < every - 50) return
+            last[type] = t
+            val v = event.values
+            when (type) {
+                Sensor.TYPE_ACCELEROMETER -> if (v.size >= 3) log.line("a", t, v[0], v[1], v[2])
+                Sensor.TYPE_GYROSCOPE -> if (v.size >= 3) log.line("y", t, v[0], v[1], v[2])
+                Sensor.TYPE_LIGHT -> if (v.isNotEmpty()) log.line("i", t, v[0])
+                Sensor.TYPE_MAGNETIC_FIELD -> log.line("m", t, *v.take(4).toTypedArray())
+                else -> log.line("r", t, *v.take(4).toTypedArray())
+            }
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    @Suppress("DEPRECATION")
+    private fun state(): List<Any?> {
+        val power = context.getSystemService(PowerManager::class.java)
+        val battery = runCatching { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }.getOrNull()
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val percent = if (level >= 0 && scale > 0) level * 100 / scale else -1
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+        val networks = context.getSystemService(ConnectivityManager::class.java)
+        val caps = networks?.getNetworkCapabilities(networks.activeNetwork)
+        val network = when {
+            caps == null -> "offline"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+            else -> "other"
+        }
+        val locationOn = runCatching { location.isLocationEnabled }.getOrDefault(false)
+        val bluetooth = context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+        val wifi = context.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
+        return listOf(
+            if (power?.isInteractive == true) 1 else 0, percent, if (charging) 1 else 0, network,
+            if (locationOn) 1 else 0, if (bluetooth) 1 else 0, if (wifi) 1 else 0,
+        )
     }
 
     fun start(scope: CoroutineScope) {
         // One that is missing or refused must not stop the others.
         if (gps) runCatching { location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0f, onFix, Looper.getMainLooper()) }
         if (gps) runCatching { location.registerGnssStatusCallback(onSky, Handler(Looper.getMainLooper())) }
-        for (type in listOf(Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_ROTATION_VECTOR)) {
-            sensors.getDefaultSensor(type)?.let { sensors.registerListener(onSensor, it, SENSOR_US) }
+        for (type in listOf(Sensor.TYPE_MAGNETIC_FIELD, Sensor.TYPE_ROTATION_VECTOR, Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE, Sensor.TYPE_LIGHT)) {
+            sensors.getDefaultSensor(type)?.let {
+                sensors.registerListener(onSensor, it, if (type == Sensor.TYPE_ACCELEROMETER || type == Sensor.TYPE_GYROSCOPE) FAST_US else SENSOR_US)
+            }
         }
         scope.launch {
             while (isActive) {
+                log.line("x", since(SystemClock.elapsedRealtime()), *state().toTypedArray())
                 runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
                 delay(CELLS_EVERY_MS)
             }

@@ -35,6 +35,7 @@ object History {
 
     fun openLog(context: Context, at: Long) = RawLog(log(context, at), at)
     fun dropLog(context: Context, at: Long) = log(context, at).delete()
+    fun logText(context: Context, at: Long): String? = rawText(log(context, at))
 
     fun read(context: Context, at: Long, log: Boolean = true): Recording? = state.value.find { it.at == at }?.let { snap ->
         runCatching { recordingOf(GZIPInputStream(File(folder(context), snap.file).inputStream()).bufferedReader().use { it.readText() }, System.currentTimeMillis()) }.getOrNull()

@@ -15,11 +15,16 @@ import java.util.zip.GZIPOutputStream
  *     W  number  bssid  ssid  frequency  width  centre 0  centre 1  standard  measures distance  protection  id/ext/hex …
  *     w  time  access point  dBm
  *     l  time  bssid  hex                            how busy an access point is (devices, channel)
+ *     o  time  bssid  ssid  dBm  frequency  protection  the access point this phone is connected to
  *     c  time  a mobile network cell, as Android describes it
+ *     x  time  screen  battery  charging  network  location  bluetooth  wifi   the state of the phone (1 or 0, %)
  *     g  time  latitude  longitude  accuracy  altitude  speed  bearing
  *     s  time  system:satellite:strength:height:direction:used …
  *     m  time  x  y  z                                magnetic field, µT
  *     r  time  x  y  z  w                             how the phone is turned
+ *     a  time  x  y  z                                acceleration, m/s² (every 200 ms)
+ *     y  time  x  y  z                                turn rate, rad/s (every 200 ms)
+ *     i  time  lux                                    light
  */
 class RawLog(file: File, startedAt: Long) {
     private val thread = Executors.newSingleThreadExecutor()
@@ -65,6 +70,7 @@ class RawLog(file: File, startedAt: Long) {
     fun close() {
         write { out.close() }
         thread.shutdown()
+        runCatching { thread.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS) }
     }
 
     private fun clean(part: Any?) = part?.toString()?.replace('\t', ' ')?.replace('\n', ' ')?.replace('\r', ' ').orEmpty()

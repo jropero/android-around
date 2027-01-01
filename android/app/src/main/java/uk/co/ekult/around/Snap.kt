@@ -17,6 +17,9 @@ private const val PAUSE_ENDS = 7
 
 fun isPaused(at: LocalDateTime) = at.toLocalDate() < PAUSE_UNTIL && at.hour < PAUSE_ENDS
 
+/** Every 15 minutes a short scan also asks for a position and the sky, as the long ones do. */
+fun gpsForShort(at: LocalDateTime) = at.minute % 15 == 0
+
 /** The next one after [now]: at 12:00, 12:05… */
 fun nextSnap(now: LocalDateTime): LocalDateTime {
     val next = now.truncatedTo(ChronoUnit.HOURS).plusMinutes((now.minute / SNAP_MINUTES + 1L) * SNAP_MINUTES)

@@ -21,7 +21,7 @@ What your phone can hear around it, and you cannot: the Bluetooth devices and Wi
 - It **only listens**: it never connects to a device and never joins a network.
 - **Nothing that was heard leaves the phone.** The internet permission is there for one thing: the map in the collection. Its server (OpenFreeMap) sees which area you look at, and your IP address. There is no map while names are hidden.
 - Nothing is saved unless you ask for 10 minutes or switch on the history. That stays on the phone and is deleted after 8 weeks, when the app is next opened or used.
-- The collection is kept until you erase it: types, totals and the places where your phone heard them, without names or addresses.
+- The collection is kept until you erase it: types, totals and the places where your phone heard them, without names or addresses. It also keeps a small daily ledger of what the sensors and phone state said (screen, battery, network, location and Bluetooth state, light, movement: totals only).
 - The scans hold names and addresses of other people's things, and the 10-minute ones also your position. Treat them with care, and mind the law where you live. Names can be hidden, to show the screen to others.
 
 It uses the Bluetooth and location permissions, because Android asks for them to scan. The history also asks for an exception from battery saving, to run on time, and for the location "all the time", to go on after a restart. Both can be refused.
@@ -51,6 +51,8 @@ Kotlin and Compose, in the style of Windows Phone. `AGENTS.md` describes how the
 Each scan also has a log of everything received; `RawLog.kt` describes its format. The commands are in the scripts:
 
 - `tools/scans.py` counts what is in the logs, without names, addresses or positions.
+- `tools/patterns.py` finds patterns in the devices from an export of the history and recordings: who repeats, how long addresses last, how often devices speak, and which makers, services and adverts are not explained yet. Its output has real names of what the phone heard, so keep it out of the repo; the export goes outside the repo and is deleted afterwards.
+- `tools/together.py` puts the timelines of Around and Monitor side by side: the phone state, own network, sensors and devices Around heard when Monitor saw apps start, look up servers or use private data. Export commands are in its docstring; its output also stays out of the repo.
 - `tools/disguise.py` makes copies with invented names, scrambled addresses and a moved route, for testing. `./gradlew assembleDemo` builds a second app for them, next to the real one. The copies still come from a real walk: do not publish them.
 
 ## Where the knowledge comes from

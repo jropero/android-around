@@ -71,8 +71,8 @@ class HistoryService : Service() {
         val at = System.currentTimeMillis()
         val start = SystemClock.elapsedRealtime()
         val log = History.openLog(this, at)
-        // Without GPS: it would cost the most, and indoors it finds nothing in 30 s.
-        val senses = Senses(this, log, start, gps = false)
+        // GPS on some scans only: every 15 minutes, so it is not on all the time.
+        val senses = Senses(this, log, start, gps = gpsForShort(LocalDateTime.now()))
         val end = {
             Scanner.endTape()
             Scanner.use(this, "history", false)
