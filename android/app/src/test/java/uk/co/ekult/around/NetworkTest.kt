@@ -6,6 +6,16 @@ import org.junit.Test
 
 /** All networks here are invented. */
 class NetworkTest {
+    @Test fun `own network is the box in use and others with its name`() {
+        val used = point("00:11:22:33:44:50").copy(inUse = true)
+        val repeater = point("00:11:22:99:44:50")
+        val other = point("00:11:22:55:44:50", ssid = "Other")
+        assertEquals(setOf(used.bssid, repeater.bssid), ownOf(listOf(used, repeater, other)).map { it.id }.toSet())
+        assertEquals(0, ownOf(listOf(repeater, other)).size)
+        // Two hidden networks are not the same one.
+        assertEquals(1, ownOf(listOf(used.copy(ssid = ""), repeater.copy(ssid = ""))).size)
+    }
+
     private fun point(bssid: String, ssid: String = "Home", level: Int = -60, caps: String = "[WPA2-PSK-CCMP-128][ESS]", vararg elements: Pair<Int, String>) =
         Point(ssid, bssid, level, 2437, 6, caps, elements.map { it.first to it.second.unhex() })
 

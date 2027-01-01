@@ -120,7 +120,7 @@ fun HomeScreen() {
                 { other -> path = path.map { if (it.startsWith(RECORDED)) RECORDED + other.at else it } }, { open("device $it") }, { open(if (it == Group.WIFI) WIFI else "group ${it.name}") }, { open(MOMENT) },
             )
             page == MOMENT -> MomentScreen(whole, around, chosen, step) { Found(around, open) }
-            page == RADAR -> RadarScreen(around) { open("device $it") }
+            page == RADAR -> RadarScreen(around, { open("router $it") }) { open("device $it") }
             page == WIFI -> WifiScreen(around) { open("router $it") }
             page == USE -> UseScreen(around) { open("router $it") }
             page == SETTINGS -> SettingsScreen()

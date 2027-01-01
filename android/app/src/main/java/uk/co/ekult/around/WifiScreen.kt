@@ -33,7 +33,7 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private fun nameOf(router: Router) = router.names.firstOrNull() ?: "hidden network"
+fun nameOf(router: Router) = router.names.firstOrNull() ?: "hidden network"
 
 @Composable
 fun WifiScreen(around: Around, onOpen: (String) -> Unit) {

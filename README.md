@@ -11,7 +11,7 @@ What your phone can hear around it, and you cannot: the Bluetooth devices and Wi
 - **AirTags and other finders**, and whether their owner is near.
 - **Who can be recognised again**: devices that say their name or never change their address.
 - **Wi-Fi boxes**: protection, make and model, how many devices are connected, and a traffic light for how much of the time the channel is in use. A list of all of them, the most used first, with channel, width, how many others share it, possible speed and details of the protection.
-- **Radar**: every device with its name, and a list of them, the nearest first.
+- **Radar**: every device with its name, and a list of them, the nearest first. A tap on the legend shows only tags, things carried, other things or the unknown. The access points of the Wi-Fi network in use are squares.
 - **10 minutes of listening**, also with the screen off. Afterwards it plays as a film of two minutes: how many of each kind were around, who came and who went, what was nearest, and what happened when. With the way you walked, and what went along with you.
 - **History**, if you switch it on: a scan of 30 seconds every 5 minutes in the background, and whole days to play and look back at.
 

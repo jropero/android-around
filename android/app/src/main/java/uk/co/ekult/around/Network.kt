@@ -138,4 +138,11 @@ fun routersOf(points: List<Point>): List<Router> {
     return boxes.map(::Router).sortedByDescending { it.nearest.level }
 }
 
+/** The boxes of the network this phone is connected to: also others with its name, such as repeaters. Not known in a recording. */
+fun ownOf(points: List<Point>): List<Router> {
+    val used = points.filter { it.inUse }
+    val names = used.mapNotNullTo(HashSet()) { it.ssid.ifEmpty { null } }
+    return routersOf(points).filter { box -> box.inUse || box.names.any { it in names } }
+}
+
 private fun ByteArray.high(at: Int) = (at(at)!! shl 8) or at(at + 1)!!
