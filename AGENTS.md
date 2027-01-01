@@ -13,7 +13,7 @@ android-around shows what the user's phone can hear around it and people cannot:
 - Historical data: a scan of 30 s every 5 minutes in the background, if switched on (the user chose it over listening all the time).
 - Travelling in time through a scan, as in Ping: playing the last 10 minutes from the first page, and moving between days.
 - The film of a scan is cinematic, clear, and on the full screen; it may use anything in the raw log. 10 minutes play in 2. It was a radar at first: "a lot happening in the outer circle, but nothing meaningful", as outdoors only 0 to 5 of 100 devices are clearly heard. Say things, do not show dots.
-- The radar names every device, even if crowded, and lists them below, one line each, nearest first. "Wi-Fi in use" (`UseScreen`) has one line per box, most used first, with the traffic lights.
+- The radar names every device, even if crowded, and lists them below, one line each, nearest first. "Wi-Fi in use" (`UseScreen`) has one line per box, most used first, with only the lit circle of the traffic light (the whole one is on its page), and below it in small letters all else it tells (`Beacon`: channel, width, who shares it, speed, power, connected devices, protection, handover…: the user wants it complete); its page explains the words.
 - Metro look, UI in English. As in Monitor: colours only from `Metro`, titles in `Metro.Head`, what stands out in `Metro.Strong`, no bold text.
 
 ## Proposed, and not objected to
@@ -57,6 +57,8 @@ android-around shows what the user's phone can hear around it and people cannot:
 - The moto's battery manager stops apps now and then (seen with Ping): a recording is therefore saved every minute.
 - `Router` is a guess: neighbouring addresses. Two boxes of the same kind can be taken for one, and boxes with unrelated addresses for two.
 - "Connected devices" is what the access point says (BSS load), added up over its networks.
+- Blocks of Wi-Fi with number 255 are kept as 256 + their second number (`EXTENDED`); scans until 1 January 2027 lost it, so those do not know linked bands, and may give less speed.
+- The sending power of an access point is often filled with 0: only 1 to 36 dBm counts. Metres worked out from it were nonsense ("100 to 3162 m" for a router at home): not shown.
 
 ## Commands
 - `cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug`, then `adb install -r app/build/outputs/apk/debug/app-debug.apk`

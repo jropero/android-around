@@ -78,7 +78,7 @@ def advert(text):
 
 
 # What a beacon says about its abilities; all others may name somebody or something.
-PLAIN = {1, 3, 7, 11, 42, 45, 48, 50, 54, 61, 70, 127, 191, 192, 195}
+PLAIN = {1, 3, 7, 11, 35, 42, 45, 48, 50, 54, 61, 70, 127, 191, 192, 195, 256 + 35}
 
 
 def element(number, data, ssid):

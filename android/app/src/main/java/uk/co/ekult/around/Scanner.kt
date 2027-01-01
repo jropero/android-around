@@ -428,7 +428,7 @@ private class Wifi(private val context: Context, private val onResults: (List<Wi
         },
         result.capabilities.orEmpty(),
         result.informationElements.map { element ->
-            element.id to element.data()
+            (if (element.id == 255) EXTENDED + element.idExt else element.id) to element.data()
         },
     )
 }

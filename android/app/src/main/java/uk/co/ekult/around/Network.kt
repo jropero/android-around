@@ -52,21 +52,24 @@ data class Box(val maker: String?, val model: String?, val number: String?, val 
 private val WPS = "0050f204".unhex()
 private val EMPTY = setOf("", "0", "1", "123456", "none", "unknown", "null", "n/a")
 
-fun boxOf(point: Point): Box? {
+/** What it says for easy pairing (WPS), by number. Null if it does not offer it. */
+fun wpsOf(point: Point): Map<Int, ByteArray>? {
     val data = point.elements.firstOrNull { (id, bytes) -> id == 221 && bytes.size > 4 && bytes.copyOf(4).contentEquals(WPS) }?.second ?: return null
-    val texts = HashMap<Int, String>()
+    val parts = HashMap<Int, ByteArray>()
     var at = 4
     while (at + 4 <= data.size) {
-        val type = data.high(at)
         val length = data.high(at + 2)
         if (at + 4 + length > data.size) break
-        if (type in setOf(0x1011, 0x1021, 0x1023, 0x1024)) {
-            data.copyOfRange(at + 4, at + 4 + length).decodeToString().trim('\u0000', ' ').takeIf { it.lowercase() !in EMPTY }?.let { texts[type] = it }
-        }
+        parts[data.high(at)] = data.copyOfRange(at + 4, at + 4 + length)
         at += 4 + length
     }
-    if (texts.isEmpty()) return null
-    return Box(texts[0x1021], texts[0x1023], texts[0x1024], texts[0x1011])
+    return parts
+}
+
+fun boxOf(point: Point): Box? {
+    val parts = wpsOf(point) ?: return null
+    fun text(number: Int) = parts[number]?.decodeToString()?.trim('\u0000', ' ')?.takeIf { it.lowercase() !in EMPTY }
+    return Box(text(0x1021), text(0x1023), text(0x1024), text(0x1011)).takeIf { it != Box(null, null, null, null) }
 }
 
 /** How many devices are connected, and how much of the time the channel is taken (percent). */
@@ -111,10 +114,10 @@ class Router(val points: List<Point>) {
 /** The most used channel first, those that do not tell it last; the nearest first among equals. */
 fun byUse(routers: List<Router>) = routers.sortedWith(compareBy({ -(it.use ?: -1) }, { -it.nearest.level }))
 
-/** Addresses of one box are neighbours: the middle is the same, the end close, and the first byte may differ. */
+/** Addresses of one box are neighbours: the middle is the same, the end close, and the first byte may differ. Wi-Fi 7 says it itself. */
 fun routersOf(points: List<Point>): List<Router> {
     class Parsed(val point: Point, val middle: String, val end: Int)
-    return points.mapNotNull { p ->
+    val near = points.mapNotNull { p ->
         val bytes = p.bssid.split(":")
         if (bytes.size == 6) Parsed(p, bytes.subList(1, 5).joinToString("").lowercase(), bytes[5].toInt(16)) else null
     }.groupBy { it.middle }.values.flatMap { same ->
@@ -124,7 +127,15 @@ fun routersOf(points: List<Point>): List<Router> {
             if (last != null && one.end - last.first().end < 16) last += one else groups += mutableListOf(one)
         }
         groups
-    }.map { group -> Router(group.map { it.point }) }.sortedByDescending { it.nearest.level }
+    }.map { group -> group.map { it.point } }
+    val boxes = ArrayList<List<Point>>()
+    for (group in near) {
+        val links = group.mapNotNullTo(HashSet(), ::linkOf)
+        val same = if (links.isEmpty()) emptyList() else boxes.filter { box -> box.any { linkOf(it) in links } }
+        boxes -= same.toSet()
+        boxes += same.flatten() + group
+    }
+    return boxes.map(::Router).sortedByDescending { it.nearest.level }
 }
 
 private fun ByteArray.high(at: Int) = (at(at)!! shl 8) or at(at + 1)!!

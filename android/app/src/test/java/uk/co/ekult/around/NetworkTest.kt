@@ -59,6 +59,72 @@ class NetworkTest {
         assertEquals(listOf(near, both, idle, silent), byUse(listOf(silent, idle, both, near)))
     }
 
+    private val wide = arrayOf(61 to "2405", 45 to "000000ffff0000", 192 to "012a00")
+
+    @Test fun widthAndChannel() {
+        fun range(mhz: Int, vararg elements: Pair<Int, String>) = rangeOf(point("00:11:22:33:44:50", elements = elements).copy(frequency = mhz))
+        assertEquals(2427..2447, range(2437, 61 to "0600"))
+        assertEquals(2427..2467, range(2437, 61 to "0605"))
+        assertEquals(2407..2447, range(2437, 61 to "0607"))
+        assertEquals(5170..5250, range(5180, *wide))
+        assertEquals(5170..5330, range(5180, 192 to "012a32"))
+        assertEquals(5170..5330, range(5180, 192 to "023200"))
+        assertNull(range(5180))
+        assertEquals(listOf(1, 6, 13, 14, 36, 149), listOf(2412, 2437, 2472, 2484, 5180, 5745).map { point("").copy(frequency = it).channel })
+    }
+
+    @Test fun whoSharesAChannel() {
+        fun box(bssid: String, mhz: Int, vararg elements: Pair<Int, String>) = Router(listOf(point(bssid, elements = elements).copy(frequency = mhz)))
+        val one = box("00:11:22:33:44:50", 2412, 61 to "0100")
+        val all = listOf(one, box("00:11:22:33:45:50", 2422, 61 to "0300"), box("00:11:22:33:46:50", 2432, 61 to "0500"), box("00:11:22:33:47:50", 5180, *wide))
+        // Channel 3 overlaps with 1; 5 only touches it.
+        assertEquals(1, airsOf(one, all).single().others)
+        assertNull(airsOf(one, null).single().others)
+    }
+
+    @Test fun speedAndPower() {
+        val five = point("00:11:22:33:44:50", elements = arrayOf(*wide, 191 to "00000000faff")).copy(frequency = 5180, generation = 5)
+        assertEquals(867, speedOf(five))
+        val six = five.copy(generation = 6, elements = five.elements + (EXTENDED + 35 to ("00".repeat(17) + "aaff").unhex()))
+        assertEquals(2402, speedOf(six))
+        assertNull(speedOf(five.copy(generation = null)))
+        assertEquals(listOf(20, null, null), listOf("1400", "0000", "ff00").map { powerOf(point("", elements = arrayOf(35 to it))) })
+    }
+
+    @Test fun whatItSaysMore() {
+        fun notes(vararg elements: Pair<Int, String>) = notesOf(Router(listOf(point("00:11:22:33:44:50", elements = elements)))).map { it.short }
+        val rsn = { group: String, bits: String -> 48 to "0100000fac${group}0100000fac040100000fac02$bits" }
+        assertEquals(listOf("can be kicked off"), notes(rsn("04", "0000")))
+        assertEquals(listOf("kick-proof if the device can"), notes(rsn("04", "8000")))
+        assertEquals(listOf("kick-proof", "old encryption allowed"), notes(rsn("02", "c000")))
+        assertEquals(listOf("kick-proof", "WPS"), notes(rsn("04", "c000"), 221 to "0050f204104a000110"))
+        assertEquals(listOf("kick-proof", "pairing open now"), notes(rsn("04", "c000"), 221 to "0050f2041041000101"))
+        assertEquals(listOf("kick-proof", "suggests better points", "fast handover"), notes(rsn("04", "c000"), 127 to "000008", 54 to "123401"))
+        assertEquals(listOf("kick-proof", "called Room 1"), notes(rsn("04", "c000"), 133 to ("00".repeat(10) + "526f6f6d2031" + "00".repeat(14))))
+        assertEquals(
+            listOf("kick-proof", "knows its neighbours", "lets devices sleep", "slowed by an old device", "tells of 6 GHz", "login by itself (Passpoint)", "says: public and free, a shop"),
+            notes(rsn("04", "c000"), 70 to "0200000000", EXTENDED + 35 to "04", 42 to "02", 201 to "00015124ff" + "00028301ffff", 221 to "506f9a1000", 107 to "130601"),
+        )
+        // Neighbours on 5 GHz only, and a purpose that was left empty.
+        assertEquals(listOf("kick-proof"), notes(rsn("04", "c000"), 201 to "00015124ff", 107 to "10"))
+        assertEquals(emptyList<String>(), notes())
+        // Cut short: nothing is made up, and nothing breaks.
+        assertEquals(listOf("can be kicked off"), notes(48 to "0100000fac040900000fac04"))
+    }
+
+    @Test fun factsInShort() {
+        val box = Router(listOf(point("00:11:22:33:44:50", elements = arrayOf(11 to "0e00 80 0000", 7 to "434820")), point("00:11:22:33:44:51", "")))
+        assertEquals(listOf("14 connected", "Wi-Fi 6", "Switzerland", "-60 dBm", "1 hidden"), factsOf(box))
+    }
+
+    @Test fun linkedBandsAreOneBox() {
+        val link = arrayOf(EXTENDED + 107 to "000009021122334455")
+        val routers = routersOf(listOf(
+            point("00:11:22:33:44:50", elements = link), point("00:99:88:77:66:50", elements = link), point("00:55:55:55:55:50"),
+        ))
+        assertEquals(listOf(1, 2), routers.map { it.points.size }.sorted())
+    }
+
     @Test fun oneBoxWithSeveralNetworks() {
         val routers = routersOf(
             listOf(

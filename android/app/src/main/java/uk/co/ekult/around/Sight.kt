@@ -89,6 +89,6 @@ class Disguise {
     /** The box may be called after its owner; its maker and model stay. */
     fun of(point: Point) = point.copy(
         ssid = if (point.hidden) "" else "Network ${number("n" + point.ssid)}",
-        elements = point.elements.filter { it.first != 0 },
+        elements = point.elements.filter { it.first !in NAMING },
     )
 }
