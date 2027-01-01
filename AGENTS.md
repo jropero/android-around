@@ -16,6 +16,8 @@ android-around shows what the user's phone can hear around it and people cannot:
 - While a scan plays, who is new and who is gone stands out at the top: two boxes with numbers, and below them a changing list with names large enough to read (`Film.passingsAt`; names inside the boxes were not readable). Heard for the first or last time in the scan, at most 2 lines per step, those with a name first. A phone that changes its address is both.
 - The radar names every device, even if crowded, and lists them below, one line each, nearest first. A tap on a word of its legend shows only those, in the radar and the list; again, all. Squares are the boxes of the Wi-Fi network in use (`ownOf`; not known in a recording): which devices have joined it cannot be heard, and asking the network would need INTERNET. "Wi-Fi in use" (`UseScreen`) has one line per box, most used first, with only the lit circle of the traffic light (the whole one is on its page), and below it in small letters all else it tells (`Beacon`: channel, width, who shares it, speed, power, connected devices, protection, handover…: the user wants it complete); its page explains the words.
 - Metro look, UI in English. As in Monitor: colours only from `Metro`, titles in `Metro.Head`, what stands out in `Metro.Strong`, no bold text.
+- Wanted next: a report made on the phone, for one scan and accumulated over all of them, as a playful hunt (as in Pokémon) that is still interesting as data.
+- Rare means that the device itself is rare in the world (a drone, an industrial sensor), not that this phone has not met it before. So its rarity is fixed by what it is, never counted from the scans.
 
 ## Proposed, and not objected to
 - No INTERNET permission. It only listens: never connects to a device or joins a network.
@@ -48,6 +50,9 @@ android-around shows what the user's phone can hear around it and people cannot:
 - **Before a screenshot from the PC**, hide the names: `adb shell am start -n uk.co.ekult.around/.MainActivity --ez hide true`. It can only hide; showing them again is in the menu. Never open an unhidden page from the PC, nor print a recording.
 - Apple's Find My (type 12): 2 bytes long means that the owner was near lately, 25 bytes that it is away. Bits 4 and 5 of the state: 1 AirTag, 2 other tags, 3 AirPods, 0 Apple device (from AirGuard, for the long form). In the short form they are only taken as "probably".
 - Finders use "static" addresses but change them: `changesAnyway`. Do not call them recognisable.
+- Logitech's devices give the number of IBM (0x0003) as their company: their service 0xFE61 tells the truth (`LOGITECH`).
+- Beacons of Eddystone's type 0x30 seem to change their "static" address with each message: a few look like hundreds. Never count addresses as devices.
+- A company number alone is weak evidence: many that are heard once belong to nobody, or to another company.
 - The activity code of iPhones (type 10: "screen on", "driving"…, research of 2019) is shown as a number only: in our own scans its 16 values were about equally frequent, so it seems scrambled.
 - Company 0x0000 (Ericsson on paper) is what careless makers leave there: ignored.
 - Being heard at places far apart does not mean that it went along: a strong sender standing still is heard 100 m before and after it (8 false ones in the first walk). It must be heard strongly at both.

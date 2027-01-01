@@ -9,7 +9,7 @@ import org.junit.Test
 
 /** All adverts here are invented. */
 class DecoderTest {
-    private val names = Names(mapOf("004C" to "Apple", "0075" to "Samsung", "0000" to "Ericsson"), mapOf("FE61" to "Logitech"), mapOf("001122" to "Acme"))
+    private val names = Names(mapOf("004C" to "Apple", "0075" to "Samsung", "0000" to "Ericsson", "0003" to "IBM"), mapOf("FE61" to "Logitech"), mapOf("001122" to "Acme"))
     private val decoder = Decoder(names)
 
     /** One block: its length is added. */
@@ -65,6 +65,19 @@ class DecoderTest {
         assertTrue(beacon.facts.first().private)
         assertTrue("group 1, place 2" in beacon.facts.first().text)
         assertEquals(Kind.BEACON, explain(block("16", "aafe 10 00")).kind)
+    }
+
+    @Test fun aBeaconWithAChangingNumberCannotBeRecognised() {
+        val advert = block("16", "aafe 30 00 0102030405060708")
+        assertEquals(Kind.BEACON, explain(advert).kind)
+        assertFalse(sightOf(heard("C0:00:00:00:00:02", AddressKind.STATIC, null, advert), decoder, names).recognisable)
+        assertTrue(sightOf(heard("C0:00:00:00:00:02", AddressKind.STATIC, null, block("16", "aafe 10 00")), decoder, names).recognisable)
+    }
+
+    @Test fun logitechIsNotIbm() {
+        assertEquals("Logitech", explain(block("03", "61fe"), block("ff", "0300 0102")).maker)
+        assertEquals("Logitech", explain(block("03", "61fe"), block("ff", "0300 0102")).title)
+        assertEquals("IBM", explain(block("ff", "0300 0102")).maker)
     }
 
     @Test fun airPlayShowsOnlyAddressesFromInside() {

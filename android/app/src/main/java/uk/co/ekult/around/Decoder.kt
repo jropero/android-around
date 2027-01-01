@@ -38,6 +38,8 @@ data class Meaning(
 const val APPLE = 0x004C
 private const val MICROSOFT = 0x0006
 private const val SONOS = 0x05A7
+/** A service that only Logitech may use. Its devices fill in the number of IBM as their company. */
+private const val LOGITECH = 0xFE61
 /** Where the number of a company should be, but often it is only the default value. */
 private val NOBODY = setOf(0x0000, 0xFFFF)
 
@@ -52,7 +54,9 @@ class Decoder(private val names: Names) {
     /** All that one device sent lately; the most telling part wins. */
     fun explain(adverts: List<Advert>): Meaning {
         val found = adverts.flatMap(::meaningsOf)
-        val maker = found.firstNotNullOfOrNull { it.maker } ?: adverts.firstNotNullOfOrNull(::makerOf)
+        val maker = found.firstNotNullOfOrNull { it.maker }
+            ?: names.service(LOGITECH)?.takeIf { adverts.any { LOGITECH in it.services } }
+            ?: adverts.firstNotNullOfOrNull(::makerOf)
         val best = found.minByOrNull { RANK.indexOf(it.kind) }
             ?: return if (maker != null) {
                 Meaning(Kind.MAKER, maker, doubt = "The company may only have made a part of it, or its software.", maker = maker)
@@ -251,7 +255,14 @@ class Decoder(private val names: Names) {
             }
         }
         advert.dataOf(0xFEAA)?.let {
-            if (it.at(0) in setOf(0x00, 0x10, 0x20, 0x30)) {
+            if (it.at(0) == 0x30) {
+                return Meaning(
+                    Kind.BEACON, "Beacon with a changing number",
+                    listOf(Fact("In Google's format (Eddystone). Its number changes, and only its owner can tell which one it is.")),
+                    "Its address can change with each message, so a few of them may look like hundreds. It only sends: it does not notice you.", changesAnyway = true,
+                )
+            }
+            if (it.at(0) in setOf(0x00, 0x10, 0x20)) {
                 return Meaning(Kind.BEACON, "Beacon", listOf(Fact("In Google's format (Eddystone), which anybody can use.")), "It only sends: it does not notice you, but an app made for it would.")
             }
         }
