@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -60,13 +59,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
-private const val TURN_MS = 6_000L
+private const val TURN_MS = 7_500L
 private val GAP = 8.dp
 /** The side of a small tile; the others are two or more of them. */
 private val UNIT = 90.dp
@@ -79,19 +83,24 @@ private fun units(count: Int): Dp = (UNIT * count + GAP * (count - 1)) * LocalDe
 
 fun inkFor(color: Color) = if (contrast(color, Color.White) < 3f) Color.Black else Color.White
 
-/** Which of [count] things a tile shows: the next one every few seconds. [order]: so that not all turn at once. */
+/**
+ * Which of [count] things a tile shows: the next one every few seconds. They turn in [WAVES], by one clock for all: when each had its own moment,
+ * one of them was always moving, and the page took most of a processor all the time.
+ */
 @Composable
 private fun turning(count: Int, order: Int): Int {
     var at by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
-        delay(order * 700L)
         while (true) {
-            delay(TURN_MS)
+            delay(TURN_MS - (SystemClock.elapsedRealtime() - order % WAVES * TURN_MS / WAVES).mod(TURN_MS))
             at++
         }
     }
     return if (count == 0) 0 else at % count
 }
+
+private const val WAVES = 3
+private const val SLIDE_MS = 400
 
 /** The next one pushes the last one out at the top, as on Windows Phone. */
 @Composable
@@ -99,7 +108,7 @@ private fun <T> Sliding(items: List<T>, order: Int, modifier: Modifier = Modifie
     val at = turning(items.size, order)
     AnimatedContent(
         at, modifier.clipToBounds(),
-        transitionSpec = { slideInVertically(tween(500, easing = FastOutSlowInEasing)) { it } togetherWith slideOutVertically(tween(500, easing = FastOutSlowInEasing)) { -it } },
+        transitionSpec = { slideInVertically(tween(SLIDE_MS, easing = FastOutSlowInEasing)) { it } togetherWith slideOutVertically(tween(SLIDE_MS, easing = FastOutSlowInEasing)) { -it } },
         label = "turn",
     ) { i -> items.getOrElse(i) { items.firstOrNull() }?.let { Box(Modifier.fillMaxSize()) { item(it) } } }
 }
@@ -118,8 +127,7 @@ private fun Live(label: String, faces: List<Face>, color: Color, order: Int, mod
         val flat = maxHeight < FLAT * LocalDensity.current.fontScale
         val large = maxWidth > 240.dp && !flat
         Canvas(Modifier.fillMaxSize()) { back(ink) }
-        val shown by animateIntAsState(number ?: 0, tween(600), label = "count")
-        val value = if (number != null) countText(shown) else word
+        val value = number?.let(::countText) ?: word
         Column(Modifier.fillMaxSize().padding(horizontal = if (narrow) 8.dp else 12.dp, vertical = 6.dp)) {
             if (narrow) {
                 value?.let { Text(it, color = ink, fontSize = if (it.length > 3) 24.sp else 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Light, maxLines = 1) }
@@ -200,7 +208,33 @@ private fun DrawScope.bars(values: List<Int?>, ink: Color) {
 
 /** The first page: large, wide and small tiles, always at the same place. */
 @Composable
-fun HomeTiles(around: Around, kept: List<Kept>, walks: List<Walk>, album: Album, days: List<Snap>, recent: List<Snap>, /** Not while a single scan runs. */ walk: Boolean, onPlay: (Kept) -> Unit, onPlayLast: () -> Unit, open: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
+fun HomeTiles(around: Around, kept: List<Kept>, walks: List<Walk>, album: Album, days: List<Snap>, recent: List<Snap>, /** Not while a single scan runs. */ walk: Boolean, onPlay: (Kept) -> Unit, onPlayLast: () -> Unit, open: (String) -> Unit) {
+    val play by rememberUpdatedState(onPlay)
+    val playLast by rememberUpdatedState(onPlayLast)
+    val go by rememberUpdatedState(open)
+    // The same ones as long as nothing changed, or all tiles would be made again every second.
+    Mosaic(calm(around), remember(kept) { kept }, remember(walks) { walks }, album, remember(days) { days }, remember(recent) { recent }, walk, remember { { one: Kept -> play(one) } }, remember { { playLast() } }, remember { { page: String -> go(page) } })
+}
+
+private const val CALM_MS = 3_000L
+
+/** What is around, but new only every few seconds: nobody reads faster, and each time costs battery. */
+@Composable
+private fun calm(around: Around): Around {
+    val latest by rememberUpdatedState(around)
+    var shown by remember { mutableStateOf(around) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            // Soon at first, as the page opens with nothing.
+            delay(if (shown.sights.size < 3) 1_000L else CALM_MS)
+            shown = latest
+        }
+    }
+    return shown
+}
+
+@Composable
+private fun Mosaic(around: Around, kept: List<Kept>, walks: List<Walk>, album: Album, days: List<Snap>, recent: List<Snap>, walk: Boolean, onPlay: (Kept) -> Unit, onPlayLast: () -> Unit, open: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(GAP)) {
     val pulse = pulseOf(around.sights.size)
     val routers = remember(around.points) { routersOf(around.points) }
     val tags = around.sights.count { it.meaning.airTag }
@@ -224,6 +258,8 @@ fun HomeTiles(around: Around, kept: List<Kept>, walks: List<Walk>, album: Album,
         AntennaTile(Modifier.weight(1f).fillMaxHeight()) { open(Pages.ANTENNA_NOW) }
         SkyTile(Modifier.weight(1f).fillMaxHeight()) { open(Pages.SATELLITES) }
     }
+    Band(2) { TalkTile(around, Modifier.weight(1f).fillMaxHeight()) { open(Pages.TALK) } }
+    Band(1) { TodayTile(album, days, Modifier.weight(1f).fillMaxHeight()) { open(Pages.RECORDED) } }
     CollectionTiles(album, open)
     KindTiles(around, open)
     PastTiles(kept, days, recent, onPlayLast, open)
@@ -248,7 +284,10 @@ private fun AntennaTile(modifier: Modifier, onClick: () -> Unit) {
     }, onClick = onClick)
 }
 
-/** The sky from below, north up: full dots are heard, pale ones should be there. */
+/** In dB-Hz: outdoors the best reach about this. */
+private const val SKY_BEST = 48.0
+
+/** The sky from below, north up: full dots are heard, pale ones should be there. Below, how strong each one is, the best first; the brightest are used for the place. */
 @Composable
 private fun SkyTile(modifier: Modifier, onClick: () -> Unit) {
     val sky by Newest.now.sky.collectAsStateWithLifecycle()
@@ -261,7 +300,58 @@ private fun SkyTile(modifier: Modifier, onClick: () -> Unit) {
             val angle = Math.toRadians(one.direction)
             drawCircle(ink, (if (one.heard) 3 else 2).dp.toPx(), middle + Offset((far * sin(angle)).toFloat(), (-far * cos(angle)).toFloat()), if (one.heard) 0.9f else 0.35f)
         }
+        val edge = 12.dp.toPx()
+        // Few of them would be too wide.
+        val step = (size.width - 2 * edge) / sky.size.coerceAtLeast(24)
+        sky.sortedByDescending { it.strength }.forEachIndexed { i, one ->
+            val height = (size.height * 0.3f * (one.strength / SKY_BEST).toFloat().coerceAtMost(1f)).coerceAtLeast(3.dp.toPx())
+            drawRect(ink, Offset(edge + i * step, size.height - edge - height), Size(step * 0.7f, height), if (one.used) 0.95f else if (one.heard) 0.6f else 0.3f)
+        }
     }, onClick = onClick)
+}
+
+private const val BEAT_MS = 1_000L
+private const val BEATS = 40
+
+/** Messages a second, and a bar for each second: the pulse of everything around. Counted as on its page. */
+@Composable
+private fun TalkTile(around: Around, modifier: Modifier, onClick: () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+    val latest by rememberUpdatedState(around)
+    var talk by remember { mutableStateOf<Talk?>(null) }
+    val beats = remember { mutableStateListOf<Int>() }
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val chatter = Chatter()
+            Scanner.live = chatter
+            beats.clear()
+            var before = 0
+            try {
+                while (true) {
+                    delay(BEAT_MS)
+                    val now = chatter.now(SystemClock.elapsedRealtime()) { latest.ids[it] }
+                    talk = now
+                    beats += now.total - before
+                    before = now.total
+                    if (beats.size > BEATS) beats.removeAt(0)
+                }
+            } finally {
+                if (Scanner.live === chatter) Scanner.live = null
+            }
+        }
+    }
+    val kinds = remember(around) { around.sights.associate { it.id to it.meaning.kind } }
+    Live("Bluetooth", talkFaces(talk, kinds), Accent.CYAN.color, 23, modifier, word = talk?.let { "${it.perSecond.roundToInt()} / s" } ?: "–", back = { ink ->
+        // From the right, also while there are few.
+        bars(List(BEATS - beats.size) { null } + beats, ink)
+    }, onClick = onClick)
+}
+
+/** The day so far; its bars are the metres of each hour. */
+@Composable
+private fun TodayTile(album: Album, days: List<Snap>, modifier: Modifier, onClick: () -> Unit) {
+    val today = remember(album, days) { LocalDate.now().let { day -> todayOf(day, album, days.filter { it.day == day }) } }
+    Live("today, on your walks", todayFaces(today), Accent.OLIVE.color, 25, modifier, word = metresText(today.metres.sum()), back = { ink -> bars(today.metres, ink) }, onClick = onClick)
 }
 
 /** Starts and stops a walk. Not a tile, as those only open pages: only its button does something, and says what. */
@@ -328,7 +418,7 @@ private fun CollectionTiles(album: Album, open: (String) -> Unit) = Band(2) {
     Live("of ${SPECIES.size} types", listOf(Face(news ?: "your collection", strong = news != null)), Accent.INDIGO.color, 7, Modifier.weight(1f).fillMaxHeight(), album.caught.size) { open(Pages.NEW) }
     Box(Modifier.weight(WIDE).fillMaxHeight().tap { open(latest.getOrNull(at)?.let { Pages.SPECIES + it.id } ?: Pages.NEW) }.clipToBounds().background(Metro.Bar)) {
         if (latest.isEmpty()) Text("a hunt for rare things: a walk starts it", Modifier.padding(12.dp), fontSize = 20.sp, lineHeight = 25.sp)
-        else AnimatedContent(at, transitionSpec = { slideInVertically(tween(500, easing = FastOutSlowInEasing)) { it } togetherWith slideOutVertically(tween(500, easing = FastOutSlowInEasing)) { -it } }, label = "find") { i ->
+        else AnimatedContent(at, transitionSpec = { slideInVertically(tween(SLIDE_MS, easing = FastOutSlowInEasing)) { it } togetherWith slideOutVertically(tween(SLIDE_MS, easing = FastOutSlowInEasing)) { -it } }, label = "find") { i ->
             val one = latest.getOrElse(i) { latest.first() }
             Row(Modifier.fillMaxSize().background(one.grade.color).padding(12.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Picture(one, one.grade.ink, Modifier.size(84.dp))

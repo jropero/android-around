@@ -1,5 +1,7 @@
 package uk.co.ekult.around
 
+import java.time.LocalDate
+
 /** What a tile of the first page says for a few seconds, before it turns to the next: two short lines at most. */
 data class Face(val text: String, val strong: Boolean = false)
 
@@ -106,3 +108,30 @@ fun powerBars(power: Int) = when {
     power >= -115 -> 2
     else -> 1
 }
+
+/** [kinds]: of the devices by what the pages call them; the one that calls most says what it calls. */
+fun talkFaces(talk: Talk?, kinds: Map<String, Kind>): List<Face> {
+    if (talk == null || talk.talkers.isEmpty()) return listOf(Face("listening…"))
+    val loudest = talk.talkers.mapNotNull { one -> kinds[one.id]?.let { it to one.times.size } }.groupBy({ it.first }, { it.second }).maxByOrNull { it.value.sum() }?.key
+    return listOfNotNull(
+        Face("from ${countOf(talk.talkers.size, "device")}"), loudest?.let { Face("“${it.call}”") }, Face("${talk.repeated} % say nothing new"),
+    )
+}
+
+/** What the day brought so far. [metres]: while it listened, in each hour. */
+class Today(val metres: List<Int>, val fresh: Int, val most: Int, val listened: Long)
+
+fun todayOf(day: LocalDate, album: Album, short: List<Snap>): Today {
+    val hauls = album.hauls.filter { dayAt(it.at) == day }
+    return Today(
+        hauls.groupBy { localAt(it.at).hour }.mapValues { (_, all) -> all.sumOf { it.walked + it.rode } }.let { all -> List(24) { all[it] ?: 0 } },
+        album.caught.count { one -> album.caughtAt(one)?.let(::dayAt) == day },
+        maxOf(hauls.maxOfOrNull { it.crowd?.devices ?: 0 } ?: 0, short.maxOfOrNull { it.devices } ?: 0),
+        hauls.sumOf { it.length } + short.sumOf { it.length },
+    )
+}
+
+fun todayFaces(today: Today): List<Face> = listOfNotNull(
+    Face(countOf(today.fresh, "new type"), strong = today.fresh > 0), Face("most at once: ${countOf(today.most, "device")}").takeIf { today.most > 0 },
+    Face("${longSpan(today.listened)} of listening").takeIf { today.listened > 0 },
+)

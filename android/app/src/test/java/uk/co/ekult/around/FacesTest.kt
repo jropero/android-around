@@ -64,4 +64,9 @@ class FacesTest {
         newest.line("a", 1L, 0f, 0f, 9.8f)
         assertEquals(5, powerBars(-80))
     }
+
+    @Test fun `the kind that calls most is quoted`() {
+        val talk = Talk(4.0, listOf(Talker("a", listOf(1, 2, 3), 3, 1), Talker("b", listOf(1), 1, 1)), 4, 50)
+        assertEquals(listOf("from 2 devices", "“${Kind.SCREEN.call}”", "50 % say nothing new"), talkFaces(talk, mapOf("a" to Kind.SCREEN, "b" to Kind.APPLE)).map { it.text })
+    }
 }
