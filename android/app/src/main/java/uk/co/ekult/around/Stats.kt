@@ -46,13 +46,15 @@ fun tallyOf(sights: List<Sight>, points: List<Point>, card: (String) -> String?)
 @Serializable
 class Hour(val scans: Int = 0, val addresses: Int = 0)
 
-/** A type in the short scans of a day. [at]: the first scan with it, or the first where it was certain. [scans]: in how many. */
+/** A type in the short scans of a day. [at]: the first scan with it, or the first where it was certain. [scans]: in how many.
+ * [place]: the first that is known, as only some short scans ask for a position. */
 @Serializable
-class DayCatch(val at: Long, val sure: Boolean, val scans: Int, val count: Int)
+class DayCatch(val at: Long, val sure: Boolean, val scans: Int, val count: Int, val place: Place? = null)
 
-/** The short scans of a day, added up: one by one they would be too many to keep for good. [ledger]: phone state and sensors. */
+/** The short scans of a day, added up: one by one they would be too many to keep for good. [ledger]: phone state and sensors.
+ * [rules]: as in [Haul], the oldest that any of its [finds] was read with. */
 @Serializable
-class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap(), val ledger: Ledger = Ledger()) {
+class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap(), val ledger: Ledger = Ledger(), val rules: Int = 1) {
     val date: LocalDate get() = LocalDate.parse(day)
 }
 
@@ -62,18 +64,24 @@ class Short(val at: Long, val tally: Tally, val finds: List<Catch>, val ledger: 
 fun List<DayTally>.with(short: Short): List<DayTally> {
     val local = Instant.ofEpochMilli(short.at).atZone(ZoneId.systemDefault())
     val day = local.toLocalDate().toString()
-    val old = find { it.day == day } ?: DayTally(day)
+    val old = find { it.day == day } ?: DayTally(day, rules = RULES)
     val hour = old.hours[local.hour] ?: Hour()
     val finds = short.finds.fold(old.finds) { all, one ->
         val before = all[one.id]
         all + (one.id to when {
-            before == null -> DayCatch(short.at, one.sure, 1, one.count)
-            one.sure && !before.sure -> DayCatch(short.at, true, before.scans + 1, one.count)
-            else -> DayCatch(before.at, before.sure, before.scans + 1, maxOf(before.count, one.count))
+            before == null -> DayCatch(short.at, one.sure, 1, one.count, one.place)
+            one.sure && !before.sure -> DayCatch(short.at, true, before.scans + 1, one.count, one.place)
+            else -> DayCatch(before.at, before.sure, before.scans + 1, maxOf(before.count, one.count), (before.place?.takeIf { !it.about } ?: one.place.takeIf { one.sure == before.sure }) ?: before.place)
         })
     }
-    val new = DayTally(day, old.scans + 1, old.sum + short.tally, old.hours + (local.hour to Hour(hour.scans + 1, hour.addresses + short.tally.addresses)), finds, old.ledger + short.ledger)
+    val new = DayTally(day, old.scans + 1, old.sum + short.tally, old.hours + (local.hour to Hour(hour.scans + 1, hour.addresses + short.tally.addresses)), finds, old.ledger + short.ledger, old.rules)
     return (filter { it.day != day } + new).sortedBy { it.day }
+}
+
+/** The same day with its short scans read again by the rules of now. If some of them are gone, what only those had stays. */
+fun DayTally.readAgain(shorts: List<Short>): DayTally {
+    val new = shorts.sortedBy { it.at }.fold(emptyList<DayTally>()) { all, one -> all.with(one) }.find { it.day == day }?.finds.orEmpty()
+    return DayTally(day, scans, sum, hours, if (shorts.size < scans) finds + new else new, ledger, RULES)
 }
 
 /** A part of a whole. [key] is what it was counted by. */

@@ -17,6 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -35,68 +39,68 @@ import kotlinx.coroutines.withContext
 
 fun nameOf(router: Router) = router.names.firstOrNull() ?: "hidden network"
 
+/** All about Wi-Fi in one list. [usedFirst]: the most used first, and not the nearest; the user can change it. */
 @Composable
-fun WifiScreen(around: Around, onOpen: (String) -> Unit) {
-    val routers = remember(around.points) { routersOf(around.points) }
+fun WifiScreen(around: Around, usedFirst: Boolean = false, onOpen: (String) -> Unit) {
+    var used by rememberSaveable { mutableStateOf(usedFirst) }
+    val boxes = remember(around.points) { routersOf(around.points) }
+    val routers = remember(boxes, used) { if (used) byUse(boxes) else boxes.sortedByDescending { it.nearest.level } }
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         item { Title("networks") }
         around.wifiAt?.let { at ->
             item {
-                Small("${around.points.size} access points, probably from ${routers.size} boxes. ${around.points.count { it.hidden }} hide their name. " +
+                Small("${around.points.size} access points, probably from ${boxes.size} boxes. ${around.points.count { it.hidden }} hide their name. " +
                     if (around.moment) "Heard about that moment." else if (around.recorded) "All that were heard while it listened." else "Heard ${span(around.at - at)} ago; Android allows a new look every half minute.")
             }
         } ?: item { Body("Listening…") }
-        items(routers, { it.id }) { router ->
-            OpenRow(
-                nameOf(router),
-                listOfNotNull(
-                    // Many boxes have a name for each band: whoever looks for the other one must find it too.
-                    Say("also called ${router.names.drop(1).joinToString()}").takeIf { router.names.size > 1 },
-                    Say("this phone is connected to it").takeIf { router.inUse },
-                    Say(router.guard.label, strong = router.guard.weak),
-                    router.box?.title?.let { Say(it) },
-                    router.devices?.let { Say(if (it == 1) "1 device connected" else "$it devices connected") },
-                    Say(nearness(router.nearest.level), quiet = true),
-                ),
-            ) { onOpen(router.id) }
+        item {
+            Column {
+                RadioRow("the nearest first", !used) { used = false }
+                RadioRow("the most used first", used) { used = true }
+            }
         }
+        item { Small("The light says how much of the time the channel is in use, by the box itself and by others nearby. “Others” are boxes on the same channel or overlapping it. Tap one to have its words explained.") }
+        items(routers, { it.id }) { router -> RouterRow(router, around, boxes) { onOpen(router.id) } }
+    }
+}
+
+/** The light of each of its bands, and how much it is in use. */
+@Composable
+fun BandLights(router: Router) = router.bands.forEach { (band, load) ->
+    Row(Modifier.clearAndSetSemantics { contentDescription = "$band: ${load.busy}% in use, ${load.traffic.label}" }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Canvas(Modifier.size(16.dp)) { drawCircle(colorOf(load.traffic)) }
+        Column {
+            Text("${load.busy}%", fontSize = 18.sp, lineHeight = 21.sp)
+            Text(band, fontSize = 12.sp, lineHeight = 15.sp, color = Metro.Muted)
+        }
+    }
+}
+
+/** A Wi-Fi box wherever one is listed: its name and lights, what matters most, and below, small, all else it tells. [all]: the boxes around it. */
+@Composable
+fun RouterRow(router: Router, around: Around, all: List<Router>, onClick: () -> Unit) {
+    val airs = remember(router, all) { airsOf(router, neighbours(around, all)).map { it.text } }
+    val facts = remember(router) { factsOf(router).joinToString(" · ") }
+    val notes = remember(router) { notesOf(router).joinToString(" · ") { it.short } }
+    Column(Modifier.fillMaxWidth().tap(onClick = onClick)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+            Text(nameOf(router), Modifier.weight(1f), fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Light, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            BandLights(router)
+            if (router.use == null) Small("does not say\nhow busy")
+        }
+        // Many boxes have a name for each band: whoever looks for the other one must find it too.
+        if (router.names.size > 1) Text("also called ${router.names.drop(1).joinToString()}", fontSize = 16.sp, lineHeight = 21.sp)
+        if (router.inUse) Text("this phone is connected to it", fontSize = 16.sp, lineHeight = 21.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(router.guard.label, fontSize = 16.sp, lineHeight = 21.sp, color = if (router.guard.weak) Metro.Strong else Metro.Ink)
+            Small(nearness(router.nearest.level))
+        }
+        (listOf(facts) + airs + notes).filter { it.isNotEmpty() }.forEach { Text(it, fontSize = 14.sp, lineHeight = 18.sp, color = Metro.Muted) }
     }
 }
 
 /** Who shares a channel can only be counted among those heard at one place, not along a way. */
 private fun neighbours(around: Around, routers: List<Router>) = routers.takeIf { !around.recorded || around.moment || minutesIn(around.at) <= 1 }
-
-/** For each box its name with the colour of the light of each of its bands, and below, small, all else it tells. */
-@Composable
-fun UseScreen(around: Around, onOpen: (String) -> Unit) {
-    val routers = remember(around.points) { byUse(routersOf(around.points)) }
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { Title("Wi-Fi in use") }
-        item { Small("How much of the time the channel of each one is in use, by itself and by others nearby. Most used first: with two bands, the busier one counts. “Others” are boxes on the same channel or overlapping it. Tap one to have its words explained.") }
-        if (around.wifiAt == null) item { Body("Listening…") }
-        items(routers, { it.id }) { router ->
-            val airs = remember(router) { airsOf(router, neighbours(around, routers)).map { it.text } }
-            val facts = remember(router) { factsOf(router).joinToString(" · ") }
-            val notes = remember(router) { (listOf(router.guard.label) + notesOf(router).map { it.short }).joinToString(" · ") }
-            Column(Modifier.fillMaxWidth().tap { onOpen(router.id) }) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                    Text(router.names.joinToString(" / ").ifEmpty { "hidden network" }, Modifier.weight(1f), fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    router.bands.forEach { (band, load) ->
-                        Row(Modifier.clearAndSetSemantics { contentDescription = "$band: ${load.busy}% in use, ${load.traffic.label}" }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-                            Canvas(Modifier.size(16.dp)) { drawCircle(colorOf(load.traffic)) }
-                            Column {
-                                Text("${load.busy}%", fontSize = 18.sp, lineHeight = 21.sp)
-                                Text(band, fontSize = 12.sp, lineHeight = 15.sp, color = Metro.Muted)
-                            }
-                        }
-                    }
-                    if (router.use == null) Small("does not say")
-                }
-                (listOf(facts) + airs + notes).forEach { Text(it, fontSize = 14.sp, lineHeight = 18.sp, color = Metro.Muted) }
-            }
-        }
-    }
-}
 
 @Composable
 fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
@@ -115,6 +119,10 @@ fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
         }
         Title(nameOf(router))
         if (here == null) Body("Not heard any more.", warning = true)
+        val context = LocalContext.current
+        val hidden by Hide.on.collectAsStateWithLifecycle()
+        val maker by produceState<String?>(null, router.id) { value = withContext(Dispatchers.IO) { cardMaker(context, router) } }
+        (searchOf(router, around, hidden) ?: maker?.let { "$it Wi-Fi" })?.let { SearchBlock(it) }
         if (router.names.size > 1) Body("Also called ${router.names.drop(1).joinToString()}.")
         RouterDetails(router, around, all)
     }

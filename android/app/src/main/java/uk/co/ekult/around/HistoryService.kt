@@ -102,6 +102,8 @@ class HistoryService : Service() {
             coroutineContext[Job]?.children?.forEach { it.cancel() }
             if (motion.movedAt != null) ListenService.mayMove()
             lock.release()
+            // Apart from this scan, so that the next one is on time also if many must be read.
+            scope.launch(Dispatchers.IO) { runCatching { News.after(applicationContext) }.onFailure { Log.w(TAG, "no news: ${it.javaClass.simpleName}") } }
         }
     }
 

@@ -92,7 +92,66 @@ private val PICTURES: Map<String, String> = mapOf(
     "owe" to "M12 3l7.5 3v5c0 5 -3 8 -7.5 10c-4.5 -2 -7.5 -5 -7.5 -10v-5zM8.5 12l2.5 2.5 4.5 -5", // shield
     "wep" to "M5.5 11h13v9.5h-13zM8.5 11v-4.5a3.5 3.5 0 0 1 6.8 -1.2M12 14.5v2.5", // open lock
     "oldwifi" to "M3 14h18v6h-18zM7 14v-9M17 14v-9M6.5 17h0.01M10 17h0.01", // old router
+    "epson" to "M6 9v-6h9l3 3v3M3 9h18v8h-3M6 17h-3v-8M6 14h12v7h-12zM9 17.5h6", // printer
+    "canon" to "M3 7h4l2 -3h6l2 3h4v12h-18zM12 9a4 4 0 1 0 0.01 0M18 9.5h0.01", // camera or printer
+    "photocamera" to "M4 8h3v-2h4v2h9v11h-16zM13.5 10a3.5 3.5 0 1 0 0.01 0M6.5 11h2", // camera for photographers
+    "galaxywear" to "M8 7h8v10h-8zM9.5 7l0.5 -4.5h4l0.5 4.5M9.5 17l0.5 4.5h4l0.5 -4.5M10.5 10.5h3M10.5 13.5h2", // watch or earbuds
+    "nokiabox" to "M7 8h10v13h-10zM10 18h4M9 5a4.5 4.5 0 0 1 6 0M6.8 2.8a8 8 0 0 1 10.4 0", // internet box
+    "govee" to "M4 6h13a3 3 0 0 1 0 6h-10a3 3 0 0 0 0 6h13M7 6v-2M12 6v-2M9 12v-2M14 12v-2M10 18v-2M15 18v-2", // light or sensor
+    "switchbot" to "M5 8h14v11h-14zM12 8v-3.5M12 3h0.01M9 12v1.5M15 12v1.5M9.5 16.5h5M3 12v3M21 12v3", // small home robot
+    "nespresso" to "M5 3h13v5h-7v9h8v4h-14zM12.5 11h5v2.5a2.5 2.5 0 0 1 -5 0z", // coffee machine
+    "somfy" to "M3 3h18v3h-18zM5 6v11h14v-11M5 9.5h14M5 13h14M12 17v3.5", // blinds or camera
+    "velux" to "M6.5 4h11l3.5 16h-18zM12 4v16M5 12h14", // roof window
+    "geberit" to "M6 3h5v8h-5zM6 11h14a7 6 0 0 1 -7 6h-3zM10 17l-1 4h7l-1 -4.5", // toilet or tap
+    "nest" to "M6.5 3.5h11l3 3v11l-3 3h-11l-3 -3v-11zM12 8.5a3.5 3.5 0 1 0 0.01 0", // alarm, speaker…
+    "echo" to "M12 3.5a8.5 8 0 1 0 0.01 0M4.5 15.5h15M9 9.5h0.01M12 8.5h0.01M15 9.5h0.01", // Echo speaker
+    "dlinkcam" to "M12 3a6.5 6.5 0 1 0 0.01 0M12 7a2.5 2.5 0 1 0 0.01 0M9 15.5l-2 5h10l-2 -5", // camera that watches
+    "sony" to "M4.5 15v-4a7.5 7.5 0 0 1 15 0v4M4.5 13a2.5 3.5 0 0 1 0 7zM19.5 13a2.5 3.5 0 0 0 0 7zM12 9v5M9.7 10.5v2M14.3 10.5v2", // headphones or speaker
+    "sennheiser" to "M4 14v-2a8 8 0 0 1 16 0v2M6 12.5a3 4 0 1 0 0.01 0M18 12.5a3 4 0 1 0 0.01 0", // headphones
+    "nothing" to "M9 4a4 4 0 0 0 -4 4c0 2 1.5 3 3 3v7h3v-11a3 3 0 0 0 -2 -3zM8 8h0.01M17 6h0.01M17 10h0.01M17 14h0.01M17 18h0.01M14 20h0.01M20 20h0.01", // earbuds
+    "jabra" to "M5 14v-2.5a7 7 0 0 1 14 0v2.5M5 13h3v5.5h-3zM16 13h3v5.5h-3zM17.5 18.5c0 2 -2 2.5 -4.5 2.5", // headset
+    "pokemon" to "M12 3a9 9 0 1 0 0.01 0M3 12h6M15 12h6M12 9a3 3 0 1 0 0.01 0", // GO Plus
+    "fitbit" to "M9 6.5h6v11h-6zM10 6.5v-4h4v4M10 17.5v4h4v-4M10.8 12h0.7l0.7 -1.8 0.9 3.2 0.5 -1.4", // band or watch
+    "huaweiwear" to "M12 6a6 6 0 1 0 0.01 0M9 6.8l0.7 -4.3h4.6l0.7 4.3M9 17.2l0.7 4.3h4.6l0.7 -4.3M9.5 13.5l1.5 -2 1.5 1 2 -2.5", // watch or band
+    "amazfit" to "M7.5 6.5h9v11h-9zM9 6.5l0.5 -4h5l0.5 4M9 17.5l0.5 4h5l0.5 -4M12.8 9l-2 3.2h2.6l-2 3", // watch or band
+    "lime" to "M4 17a2 2 0 1 0 0.01 0M17 17a2 2 0 1 0 0.01 0M6 19h9l-1.5 -15h-3M17 3.5a3 3 0 0 1 4.5 3a3 3 0 0 1 -4.5 -3z", // scooter or bike to rent
+    "smartcar" to "M4 17h-1.5v-4.5l3 -1 2 -5h8l3.5 5 2.5 1v4.5h-1.5M8.5 17h7M12 6.5v5M5.5 11.5h13.5M6.3 15a2 2 0 1 0 0.01 0M17.7 15a2 2 0 1 0 0.01 0", // electric car
+    "ebike" to "M5.5 13a4 4 0 1 0 0.01 0M18.5 13a4 4 0 1 0 0.01 0M5.5 17l3.5 -6h6l3.5 6M8 8.5h3M15 11l-0.8 -3h2.3M12.5 2l-2.3 3.2h3l-2.3 3.2", // electric bicycle
+    "trackunit" to "M2.5 15h10v4h-10zM4.5 15v-5h5l2 5M9.5 11l5 -6 5 4v5M19.5 14l-3 1 1.5 3 3.5 -2zM2.5 21h10", // tracker of a machine
+    "sumup" to "M6 3h12v18h-12zM8.5 5.5h7v4h-7zM9 13h0.01M12 13h0.01M15 13h0.01M9 16h0.01M12 16h0.01M15 16h0.01", // card reader
+    "sunmi" to "M6 3h12v16l-2 -1.5 -2 1.5 -2 -1.5 -2 1.5 -2 -1.5 -2 1.5zM9 7h6M9 10.5h6M9 14h3", // till printer
+    "hager" to "M4 3h16v18h-16zM7 7h3v5h-3zM14 7h3v5h-3zM7 16h10M8.5 8.5v1M15.5 9.5v1", // building control
+    "niko" to "M3 4h18M8 4a4 4 0 0 0 8 0M12 11v3M8.5 10.5l-1.8 2.5M15.5 10.5l1.8 2.5M5 20c2 -3 4 -3 7 -1s5 2 7 -1", // motion sensor
+    "carel" to "M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2l-16.4 9.6M9.5 4l2.5 2.5 2.5 -2.5M9.5 20l2.5 -2.5 2.5 2.5", // cooling control
+    "daikin" to "M3 5h18v7h-18zM6 9h12M7 15c0 2 -1.5 2 -1.5 4M12 15c0 2 -1.5 2 -1.5 4M17 15c0 2 -1.5 2 -1.5 4", // air conditioner
+    "talento" to "M12 3.5a8.5 8.5 0 1 0 0.01 0M12 7v5l3.5 2M4 21h4M16 21h4", // time switch
+    "yealink" to "M4 5h16v11h-16zM7.5 10.5l2.5 2.5 5 -5M9 20h6", // meeting room panel
 )
 
 /** Empty if it has none. */
 fun pictureOf(one: Species) = PICTURES[one.id].orEmpty()
+
+/** What is on each medal, by its name, drawn in the same way. */
+private val MEDALS: Map<String, String> = mapOf(
+    "first rare" to "M6 4h12l4 5 -10 12 -10 -12zM2 9h20M9 9l3 12 3 -12M9 9l3 -5 3 5", // gem
+    "first very rare" to "M3 18v-11l5 5 4 -8 4 8 5 -5v11zM3 21h18", // crown
+    "first legendary" to "M12 2.5l2.9 6.2 6.6 0.9 -4.8 4.7 1.2 6.7 -5.9 -3.3 -5.9 3.3 1.2 -6.7 -4.8 -4.7 6.6 -0.9z", // star
+    "25 types" to "M4 4h7v7h-7zM13 4h7v7h-7zM4 13h7v7h-7zM13 13h7v7h-7z", // tiles
+    "50 types" to "M4 5h5v15h-5zM9 5h5v15h-5zM14.5 6l4.3 -1.2 3.2 14 -4.3 1.2zM4 9h10", // shelf of books
+    "75 types" to "M3 20h18M5 20v-9M9.7 20v-9M14.3 20v-9M19 20v-9M3 11h18l-9 -7z", // museum
+    "100 types" to "M7 3h10v7a5 5 0 0 1 -10 0zM7 5h-3.5c0 4 1.5 6 4 6M17 5h3.5c0 4 -1.5 6 -4 6M12 15v3M8 21h8v-3h-8z", // cup
+    "a whole set" to "M4 8h4.5c-1.5 -5 6 -5 4.5 0h5v4.5c5 -1.5 5 6 0 4.5v4h-14z", // piece of a puzzle
+    "rich walk" to "M5 9h14l-1.5 12h-11zM8.5 9v-2a3.5 3.5 0 0 1 7 0v2M12 12v6M9 15h6", // full basket
+    "on the list" to "M12 3a9 9 0 1 0 0.01 0M12 7.5a4.5 4.5 0 1 0 0.01 0M12 12h0.01M12 1v4M12 19v4M1 12h4M19 12h4", // target
+    "by itself" to "M5 9h14v10h-14zM12 9v-4M12 4h0.01M9 13h0.01M15 13h0.01M9.5 16h5M2.5 12v4M21.5 12v4", // robot
+    "night shift" to "M14 3a9 9 0 1 0 7 13a8 8 0 0 1 -7 -13zM18.5 4v4M16.5 6h4", // moon
+    "5 km" to "M6 5c2.5 0 3 3 2.5 6h-4.5c-0.5 -3 0 -6 2 -6zM4.5 13.5h3.5c0 3 -3.5 3 -3.5 0zM17 3c-2.5 0 -3 3 -2.5 6h4.5c0.5 -3 0 -6 -2 -6zM15.5 11.5h3.5c0 3 -3.5 3 -3.5 0z", // footprints
+    "25 km" to "M3 4h6v10l8 2.5a4 4 0 0 1 4 3.5h-18zM9 8h-2.5M9 11h-2.5M3 17h10", // boot
+    "100 km" to "M2 20l7 -12 4 6 2.5 -3.5 6.5 9.5zM9 8v-5l5 2 -5 2", // mountain with a flag
+    "in the crowd" to "M12 5a3 3 0 1 0 0.01 0M5 7a2.3 2.3 0 1 0 0.01 0M19 7a2.3 2.3 0 1 0 0.01 0M7 20v-3.5a5 5 0 0 1 10 0v3.5M1.5 19v-2.5a3.5 3.5 0 0 1 5 -3M22.5 19v-2.5a3.5 3.5 0 0 0 -5 -3", // people
+    "far from everybody" to "M12 21v-9M12 12c-4 -5 -7 -3 -8 0c3 -1 5 -1 8 0c-1 -6 3 -7 6 -6c-2 1.5 -4 3 -6 6c4 -2 7 0 7.5 4c-2 -2.5 -4.5 -3.5 -7.5 -4M4 21h16", // palm on an island
+    "living fossil" to "M12 12a1.5 1.5 0 1 1 1.5 1.5a4 4 0 1 1 1.5 -5.5a6.5 6.5 0 1 1 -9.5 7.5a8.5 8.5 0 1 1 15.5 1.5", // ammonite
+)
+
+/** Empty if it has none. */
+fun pictureOf(medal: Medal) = MEDALS[medal.name].orEmpty()

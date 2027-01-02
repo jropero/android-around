@@ -21,7 +21,9 @@ class Catch(val id: String, val sure: Boolean, val count: Int, val place: Place?
 class Haul(
     val at: Long, val length: Long, val walked: Int, val rode: Int, val addresses: Int, val points: Int,
     /** The most in 10 seconds: the fewest devices there can have been. Null if not known. */
-    val most: Int?, val finds: List<Catch>, val rules: Int = RULES, val tally: Tally? = null, val ledger: Ledger = Ledger(),
+    val most: Int?, val finds: List<Catch>,
+    /** Not [RULES] when it is missing: what equals the usual value is not written, so old ones would pass for new. */
+    val rules: Int = 1, val tally: Tally? = null, val ledger: Ledger = Ledger(),
 ) {
     val whenText get() = Kept(at, length, addresses).whenText
 }
@@ -34,10 +36,10 @@ fun catchesOf(around: Around) = around.finds.map { Catch(it.species.id, it.sure,
 
 fun haulOf(at: Long, around: Around, tally: Tally? = null, ledger: Ledger = Ledger()) = Haul(
     at, around.at, around.route?.pace?.walked ?: 0, around.route?.pace?.rode ?: 0, around.sights.size, around.points.size, mostAtOnce(around.sights)?.second,
-    catchesOf(around), tally = tally, ledger = ledger,
+    catchesOf(around), RULES, tally = tally, ledger = ledger,
 )
 
-private fun withLedger(day: DayTally, ledger: Ledger) = DayTally(day.day, day.scans, day.sum, day.hours, day.finds, ledger)
+private fun withLedger(day: DayTally, ledger: Ledger) = DayTally(day.day, day.scans, day.sum, day.hours, day.finds, ledger, day.rules)
 private fun withLedger(haul: Haul, ledger: Ledger) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, ledger)
 
 /** The step with the most of them, and how many. */
@@ -57,7 +59,7 @@ class Album(hauls: List<Haul>, val days: List<DayTally> = emptyList()) {
     val hauls = hauls.sortedBy { it.at }
     private val meetings: Map<String, List<Meeting>> = buildList {
         hauls.forEach { haul -> haul.finds.forEach { add(it.id to Meeting(haul.at, it.sure, it.count, it.place, short = false, scans = 1)) } }
-        days.forEach { day -> day.finds.forEach { (id, it) -> add(id to Meeting(it.at, it.sure, it.count, null, short = true, scans = it.scans)) } }
+        days.forEach { day -> day.finds.forEach { (id, it) -> add(id to Meeting(it.at, it.sure, it.count, it.place, short = true, scans = it.scans)) } }
     }.groupBy({ it.first }, { it.second }).mapValues { (_, all) -> all.sortedBy { it.at } }
     private val firstSure = meetings.mapNotNull { (id, all) -> all.find { it.sure }?.let { id to it } }.toMap()
 
@@ -66,6 +68,13 @@ class Album(hauls: List<Haul>, val days: List<DayTally> = emptyList()) {
     fun isCaught(one: Species) = one.id in firstSure
     fun isSeen(one: Species) = one.id in meetings
     fun firstOf(one: Species) = firstSure[one.id] ?: meetings[one.id]?.first()
+    /** The start of the scan that made it certain. */
+    fun caughtAt(one: Species): Long? = firstSure[one.id]?.at
+    fun metBefore(one: Species, at: Long) = meetings[one.id]?.any { it.at < at } == true
+    /** When anything was met for the first time. */
+    val since: Long? = meetings.values.minOfOrNull { it.first().at }
+    /** What the short scans caught before any other did, and when. */
+    val firstByHistory: List<Pair<Long, Species>> = caught.mapNotNull { one -> firstSure[one.id]?.takeIf { it.short }?.let { it.at to one } }
     /** Newest first. */
     fun of(one: Species): List<Meeting> = meetings[one.id].orEmpty().reversed()
 
@@ -214,6 +223,65 @@ object Collection {
         } finally {
             left.value = 0
         }
+    }
+
+    /** The types that no scan placed, by the start of the scan that heard them. */
+    fun withoutPlace(): Map<Long, List<String>> = state.value.let { album ->
+        (album.hauls.flatMap { haul -> haul.finds.filter { it.place == null }.map { haul.at to it.id } } +
+            album.days.flatMap { day -> day.finds.filter { it.value.place == null }.map { (id, one) -> one.at to id } }).groupBy({ it.first }, { it.second })
+    }
+
+    /** [places]: by the start of the scan and the type. One that was measured stays. */
+    @Synchronized
+    fun place(context: Context, places: Map<Long, Map<String, Place>>) {
+        val old = load(context)
+        val hauls = old.hauls.map { haul ->
+            val mine = places[haul.at] ?: return@map haul
+            Haul(
+                haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most,
+                haul.finds.map { if (it.place == null && it.id in mine) Catch(it.id, it.sure, it.count, mine[it.id]) else it }, haul.rules, haul.tally, haul.ledger,
+            )
+        }
+        val days = old.days.map { day ->
+            DayTally(
+                day.day, day.scans, day.sum, day.hours,
+                day.finds.mapValues { (id, one) -> places[one.at]?.get(id)?.takeIf { one.place == null }?.let { DayCatch(one.at, one.sure, one.scans, one.count, it) } ?: one }, day.ledger, day.rules,
+            )
+        }
+        runCatching { save(context, Saving(old.since, hauls, days, old.shortUntil)) }.onFailure { Log.w("Around", "the places were not saved", it) }
+    }
+
+    /**
+     * The days whose short scans were read with older rules, the newest first. Each is saved by itself, so that it can stop at any time
+     * and go on later, and new scans do not have to wait for all of them.
+     */
+    suspend fun readDaysAgain(context: Context) {
+        while (true) {
+            val more = filling.withLock {
+                val old = load(context)
+                val day = old.days.lastOrNull { it.rules < RULES } ?: return@withLock false
+                val mine = History.all.value.filter { it.day.toString() == day.day && it.at in old.since..old.shortUntil }
+                left.value = mine.size
+                try {
+                    val shorts = mine.mapNotNull { snap ->
+                        History.read(context, snap.at, log = false)
+                            ?.let { Short(snap.at, Tally(), catchesOf(Scanner.explain(context, it, hide = false))) }.also { left.value-- }
+                    }
+                    putDay(context, day.readAgain(shorts))
+                } finally {
+                    left.value = 0
+                }
+            }
+            if (!more) return
+        }
+    }
+
+    /** False if it could not be saved. */
+    @Synchronized
+    private fun putDay(context: Context, day: DayTally): Boolean {
+        val old = load(context)
+        return runCatching { save(context, Saving(old.since, old.hauls, old.days.map { if (it.day == day.day) day else it }, old.shortUntil)) }
+            .onFailure { Log.w("Around", "the day was not read again", it) }.isSuccess
     }
 
     /** The scans that are still there do not fill it again. */

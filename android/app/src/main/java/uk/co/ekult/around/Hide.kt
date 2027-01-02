@@ -11,8 +11,11 @@ object Hide {
 
     private fun prefs(context: Context) = context.getSharedPreferences("hide", Context.MODE_PRIVATE)
 
+    /** Also when the app was never opened since the phone started. */
+    fun isOn(context: Context) = prefs(context).getBoolean("on", false)
+
     fun load(context: Context) {
-        state.value = prefs(context).getBoolean("on", false)
+        state.value = isOn(context)
     }
 
     fun set(context: Context, on: Boolean) {

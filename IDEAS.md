@@ -15,6 +15,8 @@
 Not possible on the g55: air pressure and UWB (no sensor for them).
 
 ## Not checked yet
+- [ ] The notifications of `News`: a new type by day (with sound), and the morning after a night. A newcomer by day was seen to work.
+- [ ] How large `guests.json` and `whereabouts.json` get after months: they are written whole after each short scan.
 - [ ] A real walk with a stop in a cafe: whether it rests and goes on at the right time, how much of the way is missed when it goes on, and the battery it takes.
 - [ ] Whether the pages stay fast after a year of history (about 1.6 GB and 100 000 short scans), now that nothing is deleted.
 - [ ] What the history costs in battery, and whether its scans stay on time off the charger (gaps in the bars of a day).

@@ -13,7 +13,6 @@ private const val FIX_WINDOW_MS = 10_000L
 private const val FIXES = 4
 /** In m/s. In our own walks GPS said 0.7 to 1.4 on foot, and 0.0 when standing. */
 private const val GOING = 0.5f
-private const val GOOD_METRES = 40f
 private const val SHAKE_WINDOW_MS = 5_000L
 private const val SAMPLES = 10
 /** In m/s². Sitting with the phone in the hand stays below it, apart from single jolts. */

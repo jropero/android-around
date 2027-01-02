@@ -72,6 +72,9 @@ private const val NEW = "hunt new"
 private const val FINDINGS = "hunt findings"
 private const val MAP = "hunt map"
 private const val STATS = "hunt stats"
+/** What the short scans found by themselves. */
+private const val DIARY = "by itself"
+private const val MEDALS = "medals"
 private const val ALL_TIME = "all time"
 private const val WHAT = "what is around"
 private const val MAKERS = "makers"
@@ -98,6 +101,7 @@ fun HomeScreen() {
             History.load(context)
             Collection.load(context)
             Walks.load(context)
+            News.load(context)
         }
         ListenService.goOn(context)
         if (History.isOn(context)) HistoryService.start(context)
@@ -118,9 +122,15 @@ fun HomeScreen() {
     val album by Collection.album.collectAsStateWithLifecycle()
     val walks by Walks.all.collectAsStateWithLifecycle()
     // Also with each scan that arrives while the app is open: the pages keep themselves up to date. It can take a while after an update.
-    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { Collection.fill(context, kept, days) } }
+    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { Collection.fill(context, kept, days); Guests.fill(context, days); Collection.readDaysAgain(context); Whereabouts.fill(context) } }
     var path by rememberSaveable { mutableStateOf(listOf(HOME)) }
     val open = { page: String -> path = path + page }
+    val asked by MainActivity.diary.collectAsStateWithLifecycle()
+    LaunchedEffect(asked) {
+        if (!asked) return@LaunchedEffect
+        path = listOf(HOME, NEW, DIARY)
+        MainActivity.diary.value = false
+    }
     val back = { path = path.dropLast(1).dropLastWhile { it.startsWith(VIA) } }
     if (path.size > 1) BackHandler(onBack = back)
     val page = path.last()
@@ -193,19 +203,22 @@ fun HomeScreen() {
             ) { Found(around, open) }
             page == RADAR -> RadarScreen(around, { open("router $it") }) { open("device $it") }
             page == WIFI -> WifiScreen(around) { open("router $it") }
-            page == USE -> UseScreen(around) { open("router $it") }
+            // The same page, with the most used first: from the report.
+            page == USE -> WifiScreen(around, usedFirst = true) { open("router $it") }
             page == SETTINGS -> SettingsScreen()
-            page == NEW -> NewScreen(album, walks, huntBar, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
+            page == NEW -> NewScreen(album, walks, huntBar, { open(DIARY) }, { open(MEDALS) }, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
             page == FINDINGS -> FindingsScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
             page == MAP -> RareMapScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
             page == STATS -> HuntStatsScreen(album, huntBar, open)
+            page == DIARY -> DiaryScreen(album, days, { open(DAYS) }, { open(RECORDED + it) }) { open(SPECIES_PAGE + it.id) }
+            page == MEDALS -> MedalsScreen(album, walks)
             page == WHAT -> WhatScreen(album)
             page == MAKERS -> MakersScreen(album)
             page == WIFI_STATS -> WifiStatsScreen(album)
             page == DAY -> DayStatsScreen(album)
             page == ALL_TIME -> AllTimeScreen(album)
             page == REPORT -> ReportScreen(around, chosen, album, open)
-            page.startsWith(FIND) -> FindScreen(page.removePrefix(FIND), around, open)
+            page.startsWith(FIND) -> FindScreen(page.removePrefix(FIND), around, album, chosen?.at, open)
             page.startsWith(SPECIES_PAGE) -> speciesOf(page.removePrefix(SPECIES_PAGE))?.let { SpeciesScreen(it, album, from, back) { at, page -> path = path + (VIA + at) + page } }
             page == AIRTAGS -> ListScreen(
                 "AirTags", "An AirTag away from its owner says what it is. With its owner near it says almost nothing, so those are only probable. Its address changes, so the same one may come back as another.",
@@ -266,7 +279,7 @@ private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(p
     KNOWN -> "can be recognised"
     AIRTAGS -> "AirTags"
     WIFI -> "networks"
-    USE -> "Wi-Fi in use"
+    USE -> "networks"
     HOME -> "now"
     ALWAYS -> "all the time"
     TIME -> "travel in time"
@@ -302,7 +315,7 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
             val album by Collection.album.collectAsStateWithLifecycle()
             OpenRow(
                 "collection: ${album.caught.size} of ${SPECIES.size}",
-                listOf(Say(album.hauls.lastOrNull()?.let { "new in the last ${if (walks.any { walk -> it.at in walk.parts }) "walk" else "scan"}: ${freshText((walks.find { walk -> it.at in walk.parts }?.parts ?: listOf(it.at)).flatMap(album::newIn))}" } ?: "a hunt for rare things: a walk starts it", quiet = album.hauls.isEmpty())),
+                listOfNotNull(newsText(album)?.let { Say("by itself: $it", strong = true) }, Say(album.hauls.lastOrNull()?.let { "new in the last ${if (walks.any { walk -> it.at in walk.parts }) "walk" else "scan"}: ${freshText((walks.find { walk -> it.at in walk.parts }?.parts ?: listOf(it.at)).flatMap(album::newIn))}" } ?: "a hunt for rare things: a walk starts it", quiet = album.hauls.isEmpty())),
             ) { open(NEW) }
             val today = remember(days) { days.count { it.day == LocalDate.now() } }
             OpenRow("history", listOf(Say(if (on) "a short scan every $SNAP_MINUTES minutes, $today today" else "off: it can scan every $SNAP_MINUTES minutes by itself", quiet = !on))) { open(DAYS) }
@@ -341,7 +354,6 @@ private fun Found(around: Around, open: (String) -> Unit) {
     // Scans until 31 Dec 2026 do not say when each network was heard.
     if (!around.moment || around.wifiAt != null) {
         WifiRow(around) { open(WIFI) }
-        if (around.points.isNotEmpty()) OpenRow("Wi-Fi in use", listOf(Say("how busy each one is, the most used first", quiet = true))) { open(USE) }
     }
     if (kinds.isNotEmpty()) Small("bluetooth, by kind")
     kinds.forEach { (kind, sights) ->
@@ -469,6 +481,7 @@ private fun WifiRow(around: Around, onClick: () -> Unit) {
             listOfNotNull(
                 devices?.let { Say("$it devices connected to them") },
                 Say(if (open == 0) "all protected" else "$open without a password"),
+                Say("how busy each one is, and all it tells", quiet = true),
             )
         },
         onClick = onClick,

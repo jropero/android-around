@@ -1,5 +1,6 @@
 package uk.co.ekult.around
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -36,6 +37,16 @@ class CollectionTest {
         assertFalse(finds(heard(other, "04ff4d04 01"))["vega"]!!.sure)
     }
 
+    @Test fun numbersThatOthersUseTooAreNoHintAlone() {
+        val other = "AA:BB:CC:00:00:01"
+        assertTrue(finds(heard(other, "04ff9300 01", name = "BRC1H 00"))["daikin"]!!.sure)
+        assertNull(finds(heard(other, "04ff9300 01", name = "Lamp"))["daikin"])
+        assertTrue(finds(heard(other, "04ff8c01 01", name = "Stratos 1"))["wilo"]!!.sure)
+        assertTrue(finds(heard(other, "0303 4dfe"))["casambi"]!!.sure)
+        assertTrue(finds(heard(other, "04ff2d01 01", name = "ILCE-0"))["photocamera"]!!.sure)
+        assertNull(finds(heard(other, "04ff2d01 01", name = "LE_WH-0"))["photocamera"])
+    }
+
     @Test fun aNameAloneSaysNothing() {
         assertTrue(finds(heard("AA:BB:CC:00:00:01", "020106", name = "Mara's phone")).isEmpty())
         assertTrue(finds(heard("00:11:44:00:00:01", "020106", name = "Nuki_1"))["nuki"]!!.sure)
@@ -50,6 +61,7 @@ class CollectionTest {
         assertEquals("Forerunner 265", model("garmin", "Forerunner 265"))
         assertEquals("Polar H10", model("polar", "Polar H10 A1B2C3D4"))
         assertEquals("Automower 430X", model("mower", "Automower 430X"))
+        assertNull(model("hager", "HG001ABC"))
         assertNull(model("nuki", "Nuki_1A2B3C4D"))
         assertNull(model("garmin", "Mara's watch 2"))
         assertNull(model("garmin", null))
@@ -78,6 +90,13 @@ class CollectionTest {
     }
 
     private fun haul(at: Long, vararg finds: Pair<String, Boolean>) = Haul(at, LISTEN_MS, 0, 0, 1, 1, 1, finds.map { (id, sure) -> Catch(id, sure, 1) })
+
+    @Test fun theRulesOfAScanAreWritten() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = """{"at":1,"length":1,"walked":0,"rode":0,"addresses":1,"points":1,"most":1,"finds":[]}"""
+        assertEquals(1, json.decodeFromString<Haul>(old).rules)
+        assertTrue("\"rules\":$RULES" in json.encodeToString(haulOf(1, Around())))
+    }
 
     @Test fun firstSeenThenCaught() {
         val album = Album(listOf(haul(3, "wilo" to true, "apple" to true), haul(1, "wilo" to false, "apple" to true), haul(2, "vega" to false)))

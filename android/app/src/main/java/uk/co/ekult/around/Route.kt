@@ -12,9 +12,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Fix(val t: Long, val lat: Double, val lon: Double, val accuracy: Float)
 
-/** Where the phone was when it heard something best: the thing itself may be tens of metres away. */
+/** Where the phone was when it heard something best: the thing itself may be tens of metres away. [about]: not measured, but worked out (see [WifiMap]). */
 @Serializable
-data class Place(val lat: Double, val lon: Double, val accuracy: Int) {
+data class Place(val lat: Double, val lon: Double, val accuracy: Int, val about: Boolean = false) {
     val text get() = "%.5f, %.5f".format(Locale.ROOT, lat, lon)
 }
 
@@ -35,7 +35,7 @@ data class Spot(val x: Double, val y: Double) {
 
 /** GPS trembles: less than this, or than its own doubt, is not walking. */
 private const val STILL_METRES = 8.0
-private const val GOOD_METRES = 40f
+const val GOOD_METRES = 40f
 private const val GAP_MS = 25_000L
 /** In a minute: nobody walks as fast as this (8 km/h). */
 private const val RIDE_METRES = 130

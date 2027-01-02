@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -76,6 +78,8 @@ fun DevicePage(id: String, around: Around, from: String, onBack: () -> Unit) {
         if (sight.name != null) Body(sight.meaning.title)
         if (sight.paired) Body("Paired with this phone.")
         if (here == null) Body("Not heard any more, or it changed its address.", warning = true)
+        val hidden by Hide.on.collectAsStateWithLifecycle()
+        remember(sight.id, sight.name, sight.adverts?.size, around.finds, hidden) { searchOf(sight, around, hidden) }?.let { SearchBlock(it) }
 
         DeviceDetails(sight, around)
     }

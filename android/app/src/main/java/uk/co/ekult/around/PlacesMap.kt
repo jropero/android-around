@@ -50,11 +50,14 @@ private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 private const val ZOOM = 15.5
 /** In degrees, some 200 m: closer together they fit at [ZOOM]. */
 private const val CLOSE = 0.002
+private const val ABOUT_METRES = 150
 private const val BLUE = "#0050EF"
 private const val RED = "#E51400"
 
 /** A place on the map. */
-data class Mark(val key: Long, val label: String, val place: Place)
+data class Mark(val key: Long, val label: String, val place: Place) {
+    val text get() = if (place.about) "~$label" else label
+}
 
 /** Where something was found; the one with the key [chosen] is red and in the middle. Without it, all are in view. The only part of the app that uses the internet. */
 @Composable
@@ -65,6 +68,7 @@ fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean) = Column(vertic
     Map(marks, chosen, Modifier.fillMaxWidth().height(320.dp)) { failed = it }
     if (failed) Small("The map could not be loaded. It needs the internet.", Metro.Strong)
     if (chosen != null && marks.none { it.key == chosen }) Small("The chosen scan has no position.")
+    if (marks.any { it.place.about }) Small("~: GPS did not know it then. Worked out from the Wi-Fi around, which your own scans know from other times, or from where you were before and after. Within about $ABOUT_METRES m.")
     Small("Where your phone heard it best: the thing itself can be tens of metres away. Map © OpenStreetMap contributors, by OpenFreeMap.")
 }
 
@@ -128,7 +132,7 @@ private fun Map(marks: List<Mark>, chosen: Long?, modifier: Modifier, onFailed: 
         // The chosen one last, above the others.
         listOf("others" to marks.filter { it.key != chosen }, "chosen" to marks.filter { it.key == chosen }).forEach { (source, list) ->
             style.getSourceAs<GeoJsonSource>(source)?.setGeoJson(
-                FeatureCollection.fromFeatures(list.map { mark -> Feature.fromGeometry(GeoPoint.fromLngLat(mark.place.lon, mark.place.lat)).apply { addStringProperty("label", mark.label) } }),
+                FeatureCollection.fromFeatures(list.map { mark -> Feature.fromGeometry(GeoPoint.fromLngLat(mark.place.lon, mark.place.lat)).apply { addStringProperty("label", mark.text) } }),
             )
         }
         val middle = (marks.find { it.key == chosen } ?: marks.first()).place

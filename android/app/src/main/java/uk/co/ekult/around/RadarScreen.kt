@@ -139,7 +139,8 @@ private fun BoxLine(box: Router, onClick: () -> Unit) = Row(
 ) {
     Canvas(Modifier.size(12.dp)) { drawRect(Dot.OWN.color) }
     Text(nameOf(box), Modifier.weight(1f), fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(if (box.inUse) "in use, ${nearness(box.nearest.level)}" else nearness(box.nearest.level), fontSize = 16.sp, color = Metro.Muted, maxLines = 1)
+    BandLights(box)
+    Text(if (box.inUse) "this phone" else nearness(box.nearest.level), fontSize = 16.sp, color = Metro.Muted, maxLines = 1)
 }
 
 /** The dots, their legend, which also chooses what is [shown], and the one that was tapped. */
@@ -230,7 +231,7 @@ private fun Radar(
     val chosen = shown.find { it.id == picked }
     val box = boxes.find { it.mark == picked }
     if (box != null) {
-        BoxLine(box) { onRouter(box.id) }
+        RouterRow(box, around, remember(around.points) { routersOf(around.points) }) { onRouter(box.id) }
     } else if (chosen != null) {
         SightRow(chosen, around.at) { onOpen(chosen.id) }
     } else if (picked != null && around.moment) {
