@@ -19,6 +19,8 @@ class Heard(
     val minutes: Int = 0,
     /** Only in a recording: the strongest in each step of it (see [STEP_MS]), 0 where it was not heard. */
     val levels: List<Int> = emptyList(),
+    /** Two addresses of one device, see [Twins]: this is the one that stays. */
+    val alsoChanging: Boolean = false,
 )
 
 /** A device with what it means, ready to show. */
@@ -54,7 +56,9 @@ fun nearness(level: Int) = when {
 }
 
 fun sightOf(heard: Heard, decoder: Decoder, names: Names): Sight {
-    val found = decoder.explain(heard.adverts)
+    val found = decoder.explain(heard.adverts).let {
+        if (heard.alsoChanging) it.copy(facts = it.facts + Fact("It also sends from a second address that changes. Both are shown as one device.")) else it
+    }
     // The card's maker is only a hint about the device: used when nothing better is known.
     val card = if (heard.addressKind == AddressKind.PUBLIC) names.card(heard.address) else null
     val meaning = if (found.maker == null && card != null) {

@@ -125,7 +125,7 @@ fun HomeScreen() {
     val album by Collection.album.collectAsStateWithLifecycle()
     val walks by Walks.all.collectAsStateWithLifecycle()
     // Also with each scan that arrives while the app is open: the pages keep themselves up to date. It can take a while after an update.
-    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { Collection.fill(context, kept, days); Guests.fill(context, days); Collection.readDaysAgain(context); Whereabouts.fill(context) } }
+    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { TwinBook.fill(context); Collection.fill(context, kept, days); Guests.fill(context, days); Collection.readDaysAgain(context); Whereabouts.fill(context) } }
     var path by rememberSaveable { mutableStateOf(listOf(HOME)) }
     val open = { page: String -> path = path + page }
     val asked by MainActivity.diary.collectAsStateWithLifecycle()

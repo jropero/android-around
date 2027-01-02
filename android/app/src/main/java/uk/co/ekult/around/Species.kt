@@ -57,8 +57,8 @@ private val ONLY_WIFI = setOf("traffic", "carwifi")
 /** Five digits or more, or a longer mix of digits and A to F. */
 private fun isSerial(word: String) = word.count(Char::isDigit) >= 5 || Regex("(?=.*\\d)[0-9A-Fa-f:]{4,}").matches(word) && !Regex("\\d{1,4}").matches(word)
 
-/** Changes with the list below, so that the scans still there are read again. */
-const val RULES = 2
+/** Changes with the list below, and with what is counted in a [Tally], so that the scans still there are read again. */
+const val RULES = 3
 
 private fun begins(vararg words: String) = Regex("^(${words.joinToString("|")})", RegexOption.IGNORE_CASE)
 /** It gives the number of this [company], and its name begins so: for numbers that stand for other things too, which are no hint alone. */

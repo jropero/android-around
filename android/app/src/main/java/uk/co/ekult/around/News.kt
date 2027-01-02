@@ -80,6 +80,7 @@ object News {
             Walks.load(context)
             val snaps = History.all.value
             // The 10-minute scans come in by themselves.
+            TwinBook.fill(context)
             Collection.fill(context, emptyList(), snaps)
             Guests.fill(context, snaps)
             val now = System.currentTimeMillis()

@@ -33,6 +33,8 @@ data class Meaning(
     /** Finders change even the addresses that look fixed. */
     val changesAnyway: Boolean = false,
     val airTag: Boolean = false,
+    /** Often only one more address of a device that is heard under another one too. */
+    val second: Boolean = false,
 )
 
 const val APPLE = 0x004C
@@ -42,6 +44,8 @@ private const val SONOS = 0x05A7
 const val LOGITECH = 0xFE61
 /** Where the number of a company should be, but often it is only the default value. */
 private val NOBODY = setOf(0x0000, 0xFFFF)
+/** They belong to Apple on paper, but are formats for everybody: finders, and the warnings of the pandemic. */
+private val SHARED_SERVICES = setOf(0xFCB2, 0xFD6F)
 
 const val CHANGING_BEACON = "Beacon with a changing number"
 private const val NO_OWNER = "It does not say whose it is, nor why it is here."
@@ -69,12 +73,14 @@ class Decoder(private val names: Names) {
             maker = maker,
             changesAnyway = found.any { it.changesAnyway },
             airTag = found.any { it.airTag },
+            second = found.all { it.second },
         )
     }
 
+    /** Apple's number alone does not count: others use its formats (see [apple]), which say themselves when it is Apple. */
     private fun makerOf(advert: Advert) =
-        advert.makers.firstNotNullOfOrNull { (id, _) -> id.takeIf { it !in NOBODY }?.let(names::company) }
-            ?: advert.services.firstNotNullOfOrNull(names::service)
+        advert.makers.firstNotNullOfOrNull { (id, _) -> id.takeIf { it !in NOBODY && it != APPLE }?.let(names::company) }
+            ?: advert.services.firstNotNullOfOrNull { id -> id.takeIf { it !in SHARED_SERVICES }?.let(names::service) }
 
     private fun meaningsOf(advert: Advert): List<Meaning> = buildList {
         for ((id, data) in advert.makers) when (id) {
@@ -92,25 +98,18 @@ class Decoder(private val names: Names) {
         if (advert.name?.startsWith("[TV]") == true) add(Meaning(Kind.SCREEN, "TV"))
     }
 
-    /** Parts of type, length and data, one after the other. */
     private fun apple(data: ByteArray): List<Meaning> = buildList {
-        // Not a length: 128 yes-or-no answers.
-        if (data.at(0) == 0x01) {
+        if (data.at(0) == IN_BACKGROUND) {
             add(apple("Apple device", "An app in the background offers something over Bluetooth."))
             return@buildList
         }
-        var at = 0
-        while (at + 1 < data.size) {
-            val length = data.at(at + 1)!!
-            val part = data.copyOfRange(at + 2, minOf(at + 2 + length, data.size))
-            applePart(data.at(at)!!, part, whole = part.size == length)?.let(::add)
-            at += 2 + length
-        }
+        appleParts(data).forEach { applePart(it.type, it.data, it.whole)?.let(::add) }
         if (isEmpty()) add(Meaning(Kind.APPLE, "Apple device", doubt = OWN_FORMAT, maker = "Apple"))
     }
 
-    private fun apple(title: String, fact: String, kind: Kind = Kind.APPLE) =
-        Meaning(kind, title, listOf(Fact(fact)), "$NO_OWNER $OWN_FORMAT", "Apple")
+    /** [maker]: null for what others make too. */
+    private fun apple(title: String, fact: String, kind: Kind = Kind.APPLE, maker: String? = "Apple") =
+        Meaning(kind, title, listOf(Fact(fact)), "$NO_OWNER $OWN_FORMAT", maker)
 
     private fun applePart(type: Int, part: ByteArray, whole: Boolean): Meaning? = when (type) {
         0x02 -> if (part.size == 21) {
@@ -125,18 +124,18 @@ class Decoder(private val names: Names) {
         } else {
             null
         }
-        0x03 -> apple("Printer", "It offers to print from Apple devices (AirPrint).", Kind.COMPUTER)
+        0x03 -> apple("Printer", "It offers to print from Apple devices (AirPrint).", Kind.COMPUTER, maker = null)
         0x05 -> apple("Apple device sharing something", "Somebody has the share menu open (AirDrop).")
-        0x06 -> apple("Device for Apple Home", "Part of a home controlled with Apple's app (HomeKit).", Kind.HOME)
+        0x06 -> apple("Device for Apple Home", "Part of a home controlled with Apple's app (HomeKit).", Kind.HOME, maker = null)
         0x07 -> headphones(part)
         0x08 -> apple("Apple device listening to its owner", "Somebody just called Siri.")
-        0x09 -> {
-            val ip = part.takeIf { it.size >= 6 }?.let { p -> List(4) { p.at(2 + it)!! } }?.takeIf(::isAtHome)
+        AIRPLAY -> {
+            val ip = insideAddressOf(part)
             Meaning(
                 Kind.SCREEN, "TV, speaker or Mac with AirPlay",
                 listOfNotNull(
                     Fact("It offers to play video or sound from Apple devices."),
-                    ip?.let { Fact("It tells everybody its address inside its own network: ${it.joinToString(".")}.", private = true) },
+                    ip?.let { Fact("It tells everybody its address inside its own network: $it.", private = true) },
                 ),
                 "TVs and speakers of other makers do this too. $OWN_FORMAT", "Apple",
             )
@@ -167,6 +166,8 @@ class Decoder(private val names: Names) {
     /** Short: heard its owner within the last minutes. Long: with a key, so that any iPhone around reports where it is. */
     private fun findMy(part: ByteArray, whole: Boolean): Meaning? {
         val state = part.at(0) ?: return null
+        // Things of other makers that Apple lets in.
+        val maker = if (state shr 4 and 3 == 2) null else "Apple"
         if (part.size < 25) {
             if (!whole) return null
             // The mark is the same as in the long form, where it is certain; here nobody has confirmed it.
@@ -181,7 +182,8 @@ class Decoder(private val names: Names) {
             return Meaning(
                 Kind.FINDABLE, "Something in Apple's Find My",
                 listOf(Fact("Its owner's phone or computer was near within the last minutes, so it asks nobody for help.")),
-                "It can be a tag, but just as well a phone, a Mac or headphones. $NO_OWNER $OWN_FORMAT", "Apple", changesAnyway = true,
+                "It can be a tag, but just as well a phone, a Mac or headphones. $NO_OWNER $OWN_FORMAT", maker, changesAnyway = true,
+                second = state shr 4 and 3 == 0,
             )
         }
         val what = when (state shr 4 and 3) {
@@ -197,7 +199,7 @@ class Decoder(private val names: Names) {
                 Fact("Every iPhone that passes tells its owner where it is. The owner sees it on a map, Apple cannot."),
                 battery?.let(::Fact),
             ),
-            "Being near you now proves nothing: most are forgotten, parked or in luggage. $OWN_FORMAT", "Apple", changesAnyway = true, airTag = what == "AirTag",
+            "Being near you now proves nothing: most are forgotten, parked or in luggage. $OWN_FORMAT", maker, changesAnyway = true, airTag = what == "AirTag",
         )
     }
 
@@ -332,6 +334,33 @@ class Decoder(private val names: Names) {
         )
     }
 }
+
+/** How Apple's data begins when it has no parts but 128 yes-or-no answers. */
+private const val IN_BACKGROUND = 0x01
+
+/** [whole]: not cut off. */
+private class ApplePart(val type: Int, val data: ByteArray, val whole: Boolean)
+
+/** Parts of type, length and data, one after the other. */
+private fun appleParts(data: ByteArray): List<ApplePart> = buildList {
+    if (data.at(0) == IN_BACKGROUND) return@buildList
+    var at = 0
+    while (at + 1 < data.size) {
+        val length = data.at(at + 1)!!
+        val part = data.copyOfRange(at + 2, minOf(at + 2 + length, data.size))
+        add(ApplePart(data.at(at)!!, part, whole = part.size == length))
+        at += 2 + length
+    }
+}
+
+private const val AIRPLAY = 0x09
+
+private fun insideAddressOf(part: ByteArray): String? =
+    part.takeIf { it.size >= 6 }?.let { p -> List(4) { p.at(2 + it)!! } }?.takeIf(::isAtHome)?.joinToString(".")
+
+/** The address inside its own network that a device with AirPlay tells everybody. */
+fun insideAddressOf(advert: Advert): String? = advert.makers.filter { it.first == APPLE }
+    .firstNotNullOfOrNull { (_, data) -> appleParts(data).firstNotNullOfOrNull { if (it.type == AIRPLAY) insideAddressOf(it.data) else null } }
 
 /** High byte first: Apple's own numbers. */
 private fun ByteArray.big(at: Int) = (at(at)!! shl 8) or at(at + 1)!!

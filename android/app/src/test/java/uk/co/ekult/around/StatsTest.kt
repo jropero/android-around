@@ -56,16 +56,17 @@ class StatsTest {
         val place = Place(10.0, -30.0, 5)
         val old = DayTally("2026-06-01", scans = 2, sum = Tally(addresses = 9), finds = mapOf("apple" to DayCatch(at(1, 8), true, 2, 1)))
         assertEquals(1, old.rules)
-        val shorts = listOf(Short(at(1, 9), Tally(), listOf(Catch("pokemon", true, 1, place))), Short(at(1, 8), Tally(), listOf(Catch("pokemon", true, 1))))
+        val shorts = listOf(Short(at(1, 9), Tally(addresses = 3), listOf(Catch("pokemon", true, 1, place))), Short(at(1, 8), Tally(addresses = 4), listOf(Catch("pokemon", true, 1))))
         val new = old.readAgain(shorts)
         assertEquals(setOf("pokemon"), new.finds.keys)
         assertEquals(at(1, 8), new.finds["pokemon"]!!.at)
         assertEquals(place, new.finds["pokemon"]!!.place)
         assertEquals(place, Album(emptyList(), listOf(new)).of(speciesOf("pokemon")!!).single().place)
         assertEquals(RULES, new.rules)
-        assertEquals(9, new.sum.addresses)
+        assertEquals(7, new.sum.addresses)
         assertEquals(2, new.scans)
-        // One of them is gone.
+        // One of them is gone: the sums stay.
+        assertEquals(9, old.readAgain(shorts.take(1)).sum.addresses)
         assertEquals(setOf("apple", "pokemon"), old.readAgain(shorts.take(1)).finds.keys)
         // A new day needs no second reading.
         assertEquals(RULES, emptyList<DayTally>().with(shorts.first()).single().rules)

@@ -41,7 +41,7 @@ fun haulOf(at: Long, around: Around, tally: Tally? = null, ledger: Ledger = Ledg
     catchesOf(around), RULES, tally = tally, ledger = ledger, crowd = crowd,
 )
 
-private fun withLedger(day: DayTally, ledger: Ledger) = DayTally(day.day, day.scans, day.sum, day.hours, day.finds, ledger, day.rules)
+private fun withLedger(day: DayTally, ledger: Ledger) = day.with(ledger = ledger)
 private fun withLedger(haul: Haul, ledger: Ledger) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, ledger, haul.crowd)
 private fun withCrowd(haul: Haul, crowd: Crowd) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, haul.ledger, crowd)
 
@@ -263,10 +263,7 @@ object Collection {
             )
         }
         val days = old.days.map { day ->
-            DayTally(
-                day.day, day.scans, day.sum, day.hours,
-                day.finds.mapValues { (id, one) -> places[one.at]?.get(id)?.takeIf { one.place == null }?.let { DayCatch(one.at, one.sure, one.scans, one.count, it) } ?: one }, day.ledger, day.rules,
-            )
+            day.with(finds = day.finds.mapValues { (id, one) -> places[one.at]?.get(id)?.takeIf { one.place == null }?.let { DayCatch(one.at, one.sure, one.scans, one.count, it) } ?: one })
         }
         runCatching { save(context, Saving(old.since, hauls, days, old.shortUntil)) }.onFailure { Log.w("Around", "the places were not saved", it) }
     }
@@ -285,7 +282,8 @@ object Collection {
                 try {
                     val shorts = mine.mapNotNull { snap ->
                         History.read(context, snap.at, log = false)
-                            ?.let { Short(snap.at, Tally(), catchesOf(Scanner.explain(context, it, hide = false))) }.also { left.value-- }
+                            ?.let { Scanner.explain(context, it, hide = false) }
+                            ?.let { Short(snap.at, Scanner.tally(context, it), catchesOf(it)) }.also { left.value-- }
                     }
                     putDay(context, day.readAgain(shorts))
                 } finally {

@@ -34,6 +34,14 @@ private val AWAY_FROM = Regex(",? away from its owner$")
 /** What a film takes from a [RawLog]. [levels]: per address the mean of each frame, NaN where it was not heard. */
 class Raw(val levels: Map<String, FloatArray>, /** Metres per second in each step; null without a good position. */ val pace: List<Float?>)
 
+/** As [joined] for devices. */
+fun Raw.joined(twins: Map<String, String>): Raw = if (twins.isEmpty()) this else Raw(
+    levels.entries.groupBy({ twins[it.key] ?: it.key }, { it.value }).mapValues { (_, all) ->
+        all.reduce { a, b -> FloatArray(a.size) { i -> if (a[i].isNaN()) b[i] else if (b[i].isNaN()) a[i] else maxOf(a[i], b[i]) } }
+    },
+    pace,
+)
+
 fun rawOf(lines: Sequence<String>): Raw {
     class Sum { val total = FloatArray(STEPS * FRAMES_PER_STEP); val count = IntArray(STEPS * FRAMES_PER_STEP) }
     val addresses = HashMap<String, String>()

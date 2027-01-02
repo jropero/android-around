@@ -177,16 +177,18 @@ object Scanner {
     suspend fun explain(context: Context, recording: Recording, hide: Boolean): Around {
         val (names, explain) = decoder(context)
         return withContext(Dispatchers.Default) {
-            val plain = recording.heard.map { sightOf(it, explain, names) }
+            val twins = TwinBook.load(context).inScan(recording.heard)
+            val heard = recording.heard.joined(twins)
+            val plain = heard.map { sightOf(it, explain, names) }
             val sights = if (hide) plain.map(disguise::of) else plain
-            val ids = recording.heard.indices.associate { recording.heard[it].address to sights[it].id }
+            val ids = heard.indices.associate { heard[it].address to sights[it].id }
             val finds = findsIn(plain, recording.points, recording.fixes, names)
                 .map { Find(it.species, it.sure, it.sights.mapNotNull(ids::get), it.points, it.place.takeIf { !hide }) }
             Around(
                 recording.length, 0, sights,
                 if (hide) recording.points.map(disguise::of) else recording.points, recording.length, recorded = true,
                 route = Route(recording.fixes).takeIf { it.spots.isNotEmpty() },
-                raw = recording.raw?.let { raw -> Raw(raw.levels.mapNotNull { (address, levels) -> ids[address]?.let { it to levels } }.toMap(), raw.pace) },
+                raw = recording.raw?.joined(twins)?.let { raw -> Raw(raw.levels.mapNotNull { (address, levels) -> ids[address]?.let { it to levels } }.toMap(), raw.pace) },
                 finds = finds,
                 rare = plain.indices.mapNotNull { i -> rareTypeOf(plain[i], names)?.let { sights[i].id to it } }.toMap(),
             )
@@ -245,7 +247,7 @@ object Scanner {
                 val hide = Hide.on.value
                 val problems = listOfNotNull(problemOf(context), bleProblem, wifi.problem)
                 state.value = withContext(Dispatchers.Default) {
-                    val plain = heard.map { sightOf(it, explain, names) }
+                    val plain = heard.joined(TwinBook.load(context).inScan(heard, CLOSE_NOW_DB)).map { sightOf(it, explain, names) }
                     val sights = if (hide) plain.map(disguise::of) else plain
                     Around(
                         now, start,

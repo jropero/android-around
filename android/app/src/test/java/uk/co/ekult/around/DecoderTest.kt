@@ -67,6 +67,25 @@ class DecoderTest {
         assertEquals(Kind.BEACON, explain(block("16", "aafe 10 00")).kind)
     }
 
+    @Test fun aFormatOfAppleIsNotMadeByApple() {
+        assertNull(apple("0215" + "11".repeat(16) + "0001" + "0002" + "c5").maker)
+        assertNull(apple("0302aabb").maker)
+        assertNull(apple("0602aabb").maker)
+        assertNull(apple("12022003").maker)
+        assertNull(apple("1219" + "20" + "ab".repeat(24)).maker)
+        val shared = Decoder(Names(emptyMap(), mapOf("FCB2" to "Apple"), emptyMap()))
+        assertNull(shared.explain(listOf(Advert(block("16", "b2fc 02 01").unhex()))).maker)
+        // What it says besides tells.
+        assertEquals("Samsung", explain(block("ff", "4c00 0215" + "11".repeat(16) + "0001" + "0002" + "c5"), block("ff", "7500 42")).maker)
+        assertEquals("Apple", apple("1219" + "00" + "ab".repeat(24)).maker)
+    }
+
+    @Test fun findMyNearItsOwnerIsOftenASecondAddress() {
+        assertTrue(apple("12020003").second)
+        assertFalse(apple("12021003").second)
+        assertFalse(apple("1002cc00" + "12020003").second)
+    }
+
     @Test fun aBeaconWithAChangingNumberCannotBeRecognised() {
         val advert = block("16", "aafe 30 00 0102030405060708")
         assertEquals(Kind.BEACON, explain(advert).kind)

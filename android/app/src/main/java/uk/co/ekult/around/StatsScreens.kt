@@ -178,11 +178,16 @@ fun MakersScreen(album: Album) = Page {
     Title("makers")
     Small("A tap searches for the company on Google, in your browser.")
     Chosen(album) { tally, _ ->
-        val makers = remember(tally) { partsOf(tally.makers, tally.addresses) }
+        val whole = tally.addresses - tally.second
+        val makers = remember(tally) { partsOf(tally.makers, whole) }
         val told = tally.makers.values.sum()
-        makers.firstOrNull()?.let { Body("${it.key} is heard most. There are ${makers.size} makers in all, and ${percentText(100.0 * (tally.addresses - told) / tally.addresses.coerceAtLeast(1))} of the addresses do not tell theirs.") }
+        makers.firstOrNull()?.let { Body("${it.key} is heard most. There are ${makers.size} makers in all, and ${percentText(100.0 * (whole - told) / whole.coerceAtLeast(1))} of the addresses do not tell theirs.") }
         Bars(makers.take(MOST_MAKERS)) { google(context, "${it.key} company") }
         if (makers.size > MOST_MAKERS) Small("and ${makers.size - MOST_MAKERS} more, each heard less")
+        if (tally.second > 0) {
+            Heading("not counted here")
+            Body("${countText(tally.second)} addresses only say that they are in Apple's Find My and that their owner is near. Often that is a second address of an Apple device that is counted already.")
+        }
         Small("A company may have made only the radio or the software. Apple devices talk more than others, so they are heard more.")
     }
 }

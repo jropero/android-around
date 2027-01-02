@@ -18,10 +18,13 @@ class Tally(
     val guards: Map<String, Int> = emptyMap(), val traffic: Map<String, Int> = emptyMap(), val waves: Map<String, Int> = emptyMap(),
     val boxMakers: Map<String, Int> = emptyMap(), val bands: Map<String, Int> = emptyMap(),
     val connected: Int = 0,
+    /** Not in [makers]: often only one more address of a device that is counted already, see [Meaning.second]. */
+    val second: Int = 0,
 ) {
     operator fun plus(o: Tally) = Tally(
         addresses + o.addresses, boxes + o.boxes, named + o.named, fixed + o.fixed, kinds and o.kinds, makers and o.makers,
         guards and o.guards, traffic and o.traffic, waves and o.waves, boxMakers and o.boxMakers, bands and o.bands, connected + o.connected,
+        second + o.second,
     )
 }
 
@@ -33,12 +36,12 @@ fun tallyOf(sights: List<Sight>, points: List<Point>, card: (String) -> String?)
     val boxes = routersOf(points)
     return Tally(
         sights.size, boxes.size, sights.count { it.name != null }, sights.count { it.name == null && it.recognisable },
-        sights.counted { it.meaning.kind.name }, sights.counted { it.meaning.maker },
+        sights.counted { it.meaning.kind.name }, sights.filter { !it.meaning.second }.counted { it.meaning.maker },
         boxes.counted { it.guard.name },
         boxes.counted { box -> box.use?.let { Load(0, it).traffic.name } },
         boxes.counted { box -> box.points.mapNotNull { it.generation }.maxOrNull()?.let { "Wi-Fi $it" } ?: "older or unknown" },
         boxes.counted { box -> box.points.firstNotNullOfOrNull { card(it.bssid) } }, points.counted { it.band },
-        boxes.sumOf { it.devices ?: 0 },
+        boxes.sumOf { it.devices ?: 0 }, sights.count { it.meaning.second },
     )
 }
 
@@ -52,10 +55,14 @@ class Hour(val scans: Int = 0, val addresses: Int = 0)
 class DayCatch(val at: Long, val sure: Boolean, val scans: Int, val count: Int, val place: Place? = null)
 
 /** The short scans of a day, added up: one by one they would be too many to keep for good. [ledger]: phone state and sensors.
- * [rules]: as in [Haul], the oldest that any of its [finds] was read with. */
+ * [rules]: as in [Haul], the oldest that any of its [finds] was read with.
+ * [sum]: each scan counts again, so its parts are what is there at a time. Counting an address once a day was tried: then what
+ * stays counts once, and what changes its address again and again. */
 @Serializable
 class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap(), val ledger: Ledger = Ledger(), val rules: Int = 1) {
     val date: LocalDate get() = LocalDate.parse(day)
+
+    fun with(ledger: Ledger = this.ledger, finds: Map<String, DayCatch> = this.finds) = DayTally(day, scans, sum, hours, finds, ledger, rules)
 }
 
 /** A short scan, already counted. */
@@ -78,10 +85,11 @@ fun List<DayTally>.with(short: Short): List<DayTally> {
     return (filter { it.day != day } + new).sortedBy { it.day }
 }
 
-/** The same day with its short scans read again by the rules of now. If some of them are gone, what only those had stays. */
+/** The same day with its short scans read again by the rules of now. If some of them are gone, what only those had stays, and so do the sums. */
 fun DayTally.readAgain(shorts: List<Short>): DayTally {
-    val new = shorts.sortedBy { it.at }.fold(emptyList<DayTally>()) { all, one -> all.with(one) }.find { it.day == day }?.finds.orEmpty()
-    return DayTally(day, scans, sum, hours, if (shorts.size < scans) finds + new else new, ledger, RULES)
+    val new = shorts.sortedBy { it.at }.fold(emptyList<DayTally>()) { all, one -> all.with(one) }.find { it.day == day }
+    if (new == null || shorts.size < scans) return DayTally(day, scans, sum, hours, finds + new?.finds.orEmpty(), ledger, RULES)
+    return DayTally(day, new.scans, new.sum, new.hours, new.finds, ledger, RULES)
 }
 
 /** A part of a whole. [key] is what it was counted by. */
