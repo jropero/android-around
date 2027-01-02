@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,13 +101,26 @@ class Say(val short: String, val strong: Boolean = false, val quiet: Boolean = f
 
 /** A title and what it says, in short; a tap opens the page behind it. */
 @Composable
-fun OpenRow(title: String, lines: List<Say>, strong: Boolean = false, onClick: () -> Unit) {
+fun OpenRow(title: String, lines: List<Say>, strong: Boolean = false, onClick: () -> Unit) = DrawnRow(title, lines, strong, onClick = onClick)
+
+/** The same with a drawing before it ([start]), something after it ([end]), and a graph below ([below]). */
+@Composable
+fun DrawnRow(title: String, lines: List<Say>, strong: Boolean = false, start: (@Composable () -> Unit)? = null, end: (@Composable () -> Unit)? = null, below: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().tap(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        start?.let {
+            it()
+            Spacer(Modifier.width(14.dp))
+        }
         Column(Modifier.weight(1f).padding(end = 12.dp), Arrangement.spacedBy(4.dp)) {
             Text(title, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Light, color = if (strong) Metro.Strong else Metro.Ink)
             lines.forEach {
                 Text(it.short, fontSize = 18.sp, lineHeight = 24.sp, color = if (it.strong) Metro.Strong else if (it.quiet) Metro.Muted else Metro.Ink)
             }
+            below?.invoke()
+        }
+        end?.let {
+            it()
+            Spacer(Modifier.width(10.dp))
         }
         Text("›", fontSize = 32.sp, color = Metro.Muted)
     }

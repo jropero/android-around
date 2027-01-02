@@ -155,3 +155,30 @@ private val MEDALS: Map<String, String> = mapOf(
 
 /** Empty if it has none. */
 fun pictureOf(medal: Medal) = MEDALS[medal.name].orEmpty()
+
+private const val WAVES = "M12 12h0.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13"
+const val WIFI_PICTURE = "M12 18.5h0.01M8.5 15a5 5 0 0 1 7 0M5.5 11.5a9.3 9.3 0 0 1 13 0M2.5 8a13.5 13.5 0 0 1 19 0"
+const val EYE_PICTURE = "M2 12c2.5 -4.5 6 -7 10 -7s7.500 2.500 10 7c-2.500 4.500 -6 7 -10 7s-7.500 -2.500 -10 -7zM12 9a3 3 0 1 0 0.01 0"
+const val WALK_PICTURE = "M13 2.500a1.800 1.800 0 1 0 0.01 0M12.500 8l-1.500 6 3.500 3 1 4.500M11 14l-1.500 4 -3 3.500M12.500 8l-4 2 -1 3.500M12.500 8l2 3 3.500 1.500"
+const val PLAY_PICTURE = "M7 4l12 8l-12 8z"
+const val REPORT_PICTURE = "M12 3l2.700 5.800 6.300 0.800 -4.600 4.400 1.200 6.300 -5.600 -3.100 -5.600 3.100 1.200 -6.300 -4.600 -4.400 6.300 -0.800z"
+const val CLOCK_PICTURE = "M12 3a9 9 0 1 0 0.01 0M12 7v5l3.500 2"
+
+/** A line drawing of each [Kind]. */
+fun pictureOf(kind: Kind): String = when (kind) {
+    Kind.LOST -> PICTURES.getValue("findhub")
+    Kind.DRONE -> "M9.500 9.500h5v5h-5zM9.500 9.500l-3.500 -3.500M14.500 9.500l3.500 -3.500M9.500 14.500l-3.500 3.500M14.500 14.500l3.500 3.500M2.500 6h7M14.500 6h7M2.500 18h7M14.500 18h7"
+    Kind.FINDABLE -> PICTURES.getValue("airtag")
+    Kind.APPLE -> PICTURES.getValue("apple")
+    Kind.PHONE -> PICTURES.getValue("apple")
+    Kind.COMPUTER -> PICTURES.getValue("windows")
+    Kind.SCREEN -> PICTURES.getValue("samsung")
+    Kind.AUDIO -> PICTURES.getValue("bose")
+    Kind.WEARABLE -> PICTURES.getValue("garmin")
+    Kind.HOME -> PICTURES.getValue("tuya")
+    Kind.BEACON -> WAVES
+    Kind.INPUT -> PICTURES.getValue("logitech")
+    Kind.MACHINE -> "M2 6h12v10h-12zM14 10h4l3.500 3.500v2.500h-7.500M6 16a2 2 0 1 0 0.01 0M17.500 16a2 2 0 1 0 0.01 0"
+    Kind.MAKER -> PICTURES.getValue("xiaomi")
+    Kind.SILENT -> "M8.500 9a3.500 3.500 0 1 1 5.300 3c-1.200 0.700 -1.800 1.400 -1.800 2.800M12 18.500h0.01"
+}

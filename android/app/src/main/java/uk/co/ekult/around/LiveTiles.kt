@@ -14,6 +14,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -58,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 private const val TURN_MS = 6_000L
@@ -71,7 +77,7 @@ private val FLAT = 104.dp
 @Composable
 private fun units(count: Int): Dp = (UNIT * count + GAP * (count - 1)) * LocalDensity.current.fontScale
 
-private fun inkFor(color: Color) = if (contrast(color, Color.White) < 3f) Color.Black else Color.White
+fun inkFor(color: Color) = if (contrast(color, Color.White) < 3f) Color.Black else Color.White
 
 /** Which of [count] things a tile shows: the next one every few seconds. [order]: so that not all turn at once. */
 @Composable
@@ -209,21 +215,58 @@ fun HomeTiles(around: Around, kept: List<Kept>, walks: List<Walk>, album: Album,
             Live("traceable", groupFaces(known), Accent.OLIVE.color, 3, fill.weight(1f), known.size) { open(Pages.KNOWN) }
         }
     }
+    if (walk) WalkBand()
     Band(2) {
         Live("Wi-Fi boxes", wifiFaces(around, routers), Accent.MAGENTA.color, 1, Modifier.weight(1f).fillMaxHeight(), routers.size) { open(Pages.WIFI) }
-        Stack(1f) {
-            if (walk) WalkTile(fill.weight(1f))
-            LastWalkTile(kept, walks, album, fill.weight(1f), onPlay, open)
-        }
+        LastWalkTile(kept, walks, album, Modifier.weight(1f).fillMaxHeight(), onPlay, open)
+    }
+    Band(2) {
+        AntennaTile(Modifier.weight(1f).fillMaxHeight()) { open(Pages.ANTENNA_NOW) }
+        SkyTile(Modifier.weight(1f).fillMaxHeight()) { open(Pages.SATELLITES) }
     }
     CollectionTiles(album, open)
     KindTiles(around, open)
     PastTiles(kept, days, recent, onPlayLast, open)
 }
 
-/** The switch of the walk, as a tile: green while it listens. */
+/** The antenna that serves the phone: its bars are as on a phone. */
 @Composable
-private fun WalkTile(modifier: Modifier) {
+private fun AntennaTile(modifier: Modifier, onClick: () -> Unit) {
+    val cells by Newest.now.cells.collectAsStateWithLifecycle()
+    val mobile by Newest.now.mobile.collectAsStateWithLifecycle()
+    val book by Surveys.book.collectAsStateWithLifecycle()
+    val known = remember(book) { book.antennas() }
+    val power = cells.find { it.serving }?.power
+    Live("antenna", antennaFaces(cells, mobile, known), Accent.MAUVE.color, 21, modifier, word = power?.let { "$it dBm" } ?: "–", back = { ink ->
+        val lit = power?.let(::powerBars) ?: 0
+        val step = 16.dp.toPx()
+        val tall = size.height * 0.4f
+        repeat(5) { i ->
+            val height = tall * (i + 1) / 5
+            drawRect(ink, Offset(size.width - 12.dp.toPx() - (5 - i) * step, size.height - 10.dp.toPx() - height), Size(step * 0.7f, height), if (i < lit) 0.75f else 0.15f)
+        }
+    }, onClick = onClick)
+}
+
+/** The sky from below, north up: full dots are heard, pale ones should be there. */
+@Composable
+private fun SkyTile(modifier: Modifier, onClick: () -> Unit) {
+    val sky by Newest.now.sky.collectAsStateWithLifecycle()
+    Live("satellites", skyFaces(sky), Metro.Cobalt, 22, modifier, sky.count { it.heard }, back = { ink ->
+        val radius = size.height * 0.19f
+        val middle = Offset(size.width - radius - 10.dp.toPx(), radius + 10.dp.toPx())
+        listOf(1f, 0.5f).forEach { drawCircle(ink, radius * it, middle, 0.25f, Stroke(1.dp.toPx())) }
+        sky.forEach { one ->
+            val far = radius * (1 - one.height / 90).toFloat().coerceIn(0f, 1f)
+            val angle = Math.toRadians(one.direction)
+            drawCircle(ink, (if (one.heard) 3 else 2).dp.toPx(), middle + Offset((far * sin(angle)).toFloat(), (-far * cos(angle)).toFloat()), if (one.heard) 0.9f else 0.35f)
+        }
+    }, onClick = onClick)
+}
+
+/** Starts and stops a walk. Not a tile, as those only open pages: only its button does something, and says what. */
+@Composable
+private fun WalkBand() {
     val context = LocalContext.current
     val walking by ListenService.walks.collectAsStateWithLifecycle()
     // It works without notifications too, so the answer does not matter.
@@ -235,20 +278,38 @@ private fun WalkTile(modifier: Modifier) {
             delay(5_000)
         }
     }
-    val faces = when {
-        now == null -> listOf(Face("tap: listen while you move"), Face("rests when you sit down"))
-        now.moving -> listOf(Face("${longSpan(time - now.since)}, ${metresText(now.metres)}"), Face("you can turn the screen off"), Face("tap to stop"))
-        else -> listOf(Face("resting since ${clockText(now.changed)}"), Face("it goes on when you move"), Face("tap to stop"))
-    }
-    Live("walk", faces, if (now != null) Accent.EMERALD.color else Accent.STEEL.color, 4, modifier.semantics { stateDescription = if (now != null) "on" else "off" }, word = if (now == null) "off" else "on", role = Role.Switch) {
-        if (now == null) ask.launch(POST_NOTIFICATIONS) else ListenService.stop(context)
+    val color = if (now != null) Accent.EMERALD.color else Metro.Paper
+    val ink = if (now != null) inkFor(color) else Metro.Ink
+    Row(
+        Modifier.fillMaxWidth().height(units(1)).background(color).border(2.dp, if (now != null) color else Metro.Faint).padding(horizontal = 12.dp),
+        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    ) {
+        Icon(WALK_PICTURE, color, 44.dp, ink)
+        Column(Modifier.weight(1f)) {
+            Text(if (now == null) "going for a walk?" else if (now.moving) "listening to your walk" else "resting", color = ink, fontSize = 18.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when {
+                    now == null -> "It listens all the time while you move."
+                    now.moving -> "${longSpan(time - now.since)}, ${metresText(now.metres)}"
+                    else -> "since ${clockText(now.changed)}; goes on when you move"
+                },
+                color = ink, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Light, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            Modifier.tap { if (now == null) ask.launch(POST_NOTIFICATIONS) else ListenService.stop(context) }
+                .background(if (now == null) Metro.Cobalt else Color.White).heightIn(min = 48.dp).widthIn(min = 84.dp).padding(horizontal = 14.dp)
+                .semantics { contentDescription = if (now == null) "start a walk" else "stop the walk" },
+            Alignment.Center,
+        ) { Text(if (now == null) "start" else "stop", color = if (now == null) Color.White else Color.Black, fontSize = 20.sp, maxLines = 1) }
     }
 }
 
 @Composable
 private fun LastWalkTile(kept: List<Kept>, walks: List<Walk>, album: Album, modifier: Modifier, onPlay: (Kept) -> Unit, open: (String) -> Unit) {
     val color = Accent.TEAL.color
-    val last = kept.firstOrNull() ?: return Live("last walk", listOf(Face("a walk fills this")), color, 5, modifier) { open(Pages.SCANS) }
+    // One that was started by mistake tells nothing; it stays in the list of all scans.
+    val last = kept.firstOrNull { one -> (walks.find { one.at in it.parts }?.scans(kept)?.sumOf { it.length } ?: one.length) >= 60_000 } ?: return Live("last walk", listOf(Face("a walk fills this")), color, 5, modifier) { open(Pages.SCANS) }
     val walk = walks.find { last.at in it.parts } ?: return Live("last scan", listOf(Face(last.whenText), Face("${countText(last.devices)} addresses")), color, 5, modifier, word = span(last.length)) { onPlay(last) }
     val scans = walk.scans(kept)
     Live(
@@ -321,7 +382,7 @@ private fun PastTiles(kept: List<Kept>, days: List<Snap>, recent: List<Snap>, on
     Band(2) {
         Stack(1f) {
             Live(if (kept.size == 1) "long scan" else "long scans", emptyList(), Accent.BROWN.color, 17, fill.weight(1f), kept.size) { open(Pages.SCANS) }
-            Live(if (recent.isEmpty()) "nothing to play" else "play the last", emptyList(), Accent.EMERALD.color, 18, fill.weight(1f), word = if (recent.isEmpty()) "–" else "10 min") { if (recent.isNotEmpty()) onPlayLast() }
+            Live(if (recent.isEmpty()) "nothing to play" else "last 10 min", emptyList(), Accent.EMERALD.color, 18, fill.weight(1f), word = if (recent.isEmpty()) "–" else "play") { if (recent.isNotEmpty()) onPlayLast() }
         }
         val most = today.maxByOrNull { it.devices }
         Live(

@@ -126,6 +126,7 @@ fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit, onP
         (searchOf(router, around, hidden) ?: maker?.let { "$it Wi-Fi" })?.let { SearchBlock(it) }
         if (router.names.size > 1) Body("Also called ${router.names.drop(1).joinToString()}.")
         router.names.firstOrNull()?.takeIf { !hidden }?.let { name -> OpenRow("until now", listOf(Say("what it told in all your scans"))) { onPast(name) } }
+        NearRuler(router.nearest.level)
         RouterDetails(router, around, all)
     }
 }
@@ -144,7 +145,10 @@ fun RouterDetails(router: Router, around: Around, all: List<Router>) {
         }
     }
     Heading("what it tells everybody")
-    router.devices?.let { Body("${countOf(it, "device is", "devices are")} connected to it.") }
+    router.devices?.let {
+        Body("${countOf(it, "device is", "devices are")} connected to it.")
+        if (it > 0) Squares(it, Accent.MAGENTA.color)
+    }
     if (router.channels.isNotEmpty()) {
         router.channels.forEach { (band, load) -> TrafficLight(band, load) }
         Small("How much of the time its channel is in use. The router and other networks nearby share it and take turns. Measured by the router: it changes from moment to moment.")

@@ -1,18 +1,23 @@
 package uk.co.ekult.around
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,12 +66,29 @@ private fun ListScreen(title: String, about: String, sights: List<Sight>, around
 ) {
     item { Title(title) }
     item { Small(about) }
+    if (sights.size > 1) item { NearStrip(sights) }
     if (sights.isEmpty()) item { Body(none) }
     items(steady(sights), { it.id }) { sight -> SightRow(sight, around.at) { onOpen(sight.id) } }
 }
 
+/** How many of them are how near. */
 @Composable
-fun SightRow(sight: Sight, now: Long, onClick: () -> Unit) = OpenRow(
+private fun NearStrip(sights: List<Sight>) {
+    val parts = remember(sights) { sights.groupingBy { nearness(it.level) }.eachCount().let { all -> listOf(-55, -70, -85, -100).map(::nearness).map { it to (all[it] ?: 0) } } }
+    val most = parts.maxOf { it.second }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        parts.forEach { (name, count) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(120.dp)) { Small(name) }
+                Box(Modifier.weight(1f)) { if (count > 0) Box(Modifier.fillMaxWidth(count / most.toFloat()).height(16.dp).background(Accent.EMERALD.color)) }
+                Box(Modifier.width(48.dp), Alignment.CenterEnd) { Small("$count") }
+            }
+        }
+    }
+}
+
+@Composable
+fun SightRow(sight: Sight, now: Long, onClick: () -> Unit) = DrawnRow(
     sight.title,
     listOfNotNull(
         Say(sight.meaning.title).takeIf { sight.name != null && sight.meaning.kind != Kind.SILENT },
@@ -75,6 +97,7 @@ fun SightRow(sight: Sight, now: Long, onClick: () -> Unit) = OpenRow(
         Say("${if (sight.minutes != 0) "at its closest " else ""}${sight.nearness}, ${distanceText(sight.level)}", quiet = true),
         Say(if (sight.minutes != 0) "heard ${presence(sight.minutes)}" else "here for ${span(now - sight.first)}", quiet = true),
     ),
+    start = { KindIcon(sight.meaning.kind) }, end = { SignalBars(sight.level) },
     onClick = onClick,
 )
 
@@ -96,7 +119,13 @@ fun DevicePage(id: String, around: Around, from: String, onBack: () -> Unit) {
             return@Page
         }
         Title(sight.title)
-        if (sight.name != null) Body(sight.meaning.title)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            KindIcon(sight.meaning.kind, 72.dp)
+            Column {
+                if (sight.name != null) Body(sight.meaning.title)
+                Small(sight.meaning.kind.label)
+            }
+        }
         if (sight.paired) Body("Paired with this phone.")
         if (here == null) Body("Not heard any more, or it changed its address.", warning = true)
         val hidden by Hide.on.collectAsStateWithLifecycle()
@@ -119,6 +148,7 @@ fun DeviceDetails(sight: Sight, around: Around) {
     Body(recognition(sight))
 
     Heading("signal")
+    NearRuler(sight.level)
     if (sight.minutes != 0) {
         Body("At its closest ${sight.nearness}, ${distanceText(sight.level)} (${sight.level} dBm)")
         if (sight.levels.isEmpty()) {

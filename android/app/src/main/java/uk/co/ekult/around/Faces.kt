@@ -77,3 +77,32 @@ fun kindSizes(counts: Map<Group, Int>): List<Pair<Float, List<Float>>> {
     val rows = KIND_ROWS.map { row -> row.map { counts[it] ?: 0 } }
     return parts(rows.map { it.sum() }, 0.24f).zip(rows.map { parts(it, if (it.size > 2) 0.25f else 0.3f) })
 }
+
+/** Android also lists those that should be there but are not heard: they never count as heard. */
+fun skyFaces(sky: List<Satellite>): List<Face> {
+    if (sky.isEmpty()) return listOf(Face("looking up…"))
+    val used = sky.count { it.used }
+    val systems = sky.filter { it.heard }.groupingBy { it.system }.eachCount().entries.sortedByDescending { it.value }
+    return listOfNotNull(
+        Face(viewOf(sky).says), Face("$used used for your place").takeIf { used > 0 }, Face("of ${sky.size} above you"),
+        systems.takeIf { it.isNotEmpty() }?.let { all -> Face(all.take(2).joinToString { "${it.value} ${it.key}" }) },
+    )
+}
+
+fun antennaFaces(cells: List<Cell>, mobile: Mobile?, known: List<Antenna>): List<Face> {
+    val cell = cells.find { it.serving } ?: return listOf(Face(if (cells.isEmpty()) "asking…" else "none serves you now"))
+    return listOfNotNull(
+        cell.power?.let { Face("${powerText(it)} signal") }, Face("${cell.operator} ${cell.air()}".trim()), mobile?.reach?.let { Face(it.label) },
+        (cells.size - 1).takeIf { it > 0 }?.let { Face("$it ${if (it == 1) "other" else "others"} heard") },
+        if (known.isEmpty()) null else if (metOf(cell, known) == null) Face("new to you", strong = true) else Face("you met it before"),
+    )
+}
+
+/** Of five bars, as [powerText] tells it. */
+fun powerBars(power: Int) = when {
+    power >= -85 -> 5
+    power >= -95 -> 4
+    power >= -105 -> 3
+    power >= -115 -> 2
+    else -> 1
+}

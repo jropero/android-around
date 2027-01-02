@@ -131,7 +131,7 @@ class ListenService : Service() {
         val at = System.currentTimeMillis()
         val start = SystemClock.elapsedRealtime()
         val log = Recordings.openLog(this, at)
-        val senses = Senses(this, log, start, motion = motion)
+        val senses = Senses(this, Tee(log, Newest.now), start, motion = motion)
         val partScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
         senses.start(partScope)
         // On a walk the page that somebody may be looking at is not emptied.

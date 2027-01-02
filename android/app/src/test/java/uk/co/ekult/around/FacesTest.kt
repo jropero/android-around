@@ -43,4 +43,25 @@ class FacesTest {
         assertTrue(sizes.all { (high, wide) -> high > 0.23f && wide.all { it > 0.24f } })
         assertEquals(1f / 3, kindSizes(emptyMap())[0].first, 0.001f)
     }
+
+    @Test fun `satellites that are not heard do not count as heard`() {
+        val sky = listOf(Satellite("GPS", 0.0, 40.0, 10.0, false, 1), Satellite("GPS", 0.0, 50.0, 20.0, false, 2))
+        assertEquals(listOf("Nothing heard yet", "of 2 above you"), skyFaces(sky).map { it.text })
+        assertTrue(skyFaces(sky + Satellite("Galileo", 38.0, 50.0, 90.0, true, 3)).any { it.text == "1 Galileo" })
+    }
+
+    @Test fun `the newest answer of the antennas takes the place of the one before`() {
+        var time = 0L
+        val newest = Newest { time }
+        fun cell(serving: Boolean, power: Int) = "CellInfoLte:{mRegistered=${if (serving) "YES" else "NO"} CellIdentityLte:{ mCi=1 mPci=2 mEarfcn=6300 mAlphaLong=Example mAlphaShort=Example } CellSignalStrengthLte: rssi=-90 rsrp=$power rsrq=-10}"
+        newest.line("c", 0L, cell(true, -100))
+        newest.line("c", 0L, cell(false, -110))
+        assertEquals(2, newest.cells.value.size)
+        assertEquals(listOf("fair signal", "Example 800 MHz", "1 other heard"), antennaFaces(newest.cells.value, null, emptyList()).map { it.text.replace(Regex("\\d+ MHz"), "800 MHz") })
+        time = 10_000
+        newest.line("c", 10_000L, cell(true, -80))
+        assertEquals(listOf(-80), newest.cells.value.map { it.power })
+        newest.line("a", 1L, 0f, 0f, 9.8f)
+        assertEquals(5, powerBars(-80))
+    }
 }

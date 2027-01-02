@@ -457,7 +457,7 @@ private fun TurningTile(one: Species, turned: Boolean, modifier: Modifier, times
 @Composable
 private fun FindRow(find: Find, open: (String) -> Unit) {
     val count = find.sights.size + find.points.size
-    OpenRow(find.species.name, listOf(Say("${find.species.grade.label}, ${countOf(count, "address", "addresses")}", quiet = true))) { open(Pages.FIND + find.species.id) }
+    DrawnRow(find.species.name, listOf(Say("${find.species.grade.label}, ${countOf(count, "address", "addresses")}", quiet = true)), start = { Icon(pictureOf(find.species), find.species.grade.color, ink = find.species.grade.ink) }) { open(Pages.FIND + find.species.id) }
 }
 
 /** What in a scan was taken for it. */

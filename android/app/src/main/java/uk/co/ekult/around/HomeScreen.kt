@@ -30,6 +30,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,6 +68,32 @@ private fun Begin() {
                 awaitCancellation()
             } finally {
                 Scanner.use(context, "screen", false)
+            }
+        }
+    }
+}
+
+/** Everything else that the phone measures is saved too, whatever page is open ([OpenTape]); Bluetooth and Wi-Fi are by [Scanner]. Not where it is saved already: by a scan, or faster by [LiveScreen]. */
+@Composable
+private fun MeasureAll(page: String) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val until by ListenService.until.collectAsStateWithLifecycle()
+    val walking by ListenService.walks.collectAsStateWithLifecycle()
+    val saved = page == Pages.LIVE || until != null || walking?.moving == true
+    LaunchedEffect(owner, saved) {
+        if (saved) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            OpenTape.use(context, "senses", true)
+            val senses = Senses(context, Tee(OpenTape, Newest.now), start = 0)
+            try {
+                coroutineScope {
+                    senses.start(this)
+                    awaitCancellation()
+                }
+            } finally {
+                senses.stop()
+                OpenTape.use(context, "senses", false)
             }
         }
     }
@@ -115,6 +142,7 @@ private fun AllPages() {
     val back = { path = Pages.back(path) }
     if (path.size > 1) BackHandler(onBack = back)
     val page = path.last()
+    MeasureAll(page)
     val lastStarts = path.asReversed().firstNotNullOfOrNull(Pages::lastOf)
     val lastKey = lastStarts?.joinToString(",")
     // Behind the page of a recording, everything is about that recording.
