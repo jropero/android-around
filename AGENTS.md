@@ -5,6 +5,7 @@ android-around shows what the user's phone can hear around it and people cannot:
 ## Rules (decided by the user)
 - Only for the user's moto g55 (Android 16): no compatibility code for others.
 - The repo will be public, so that others can take ideas: no personal details, names of networks or devices, addresses, or raw recordings in it, in commit messages or in test data (all invented).
+- **While developing, use all the real data** (since 2027-01-02): open pages with the names shown, take screenshots, read and print recordings, raw logs, names, addresses and places, here in the session and on the PC. The user wants this: do not hide, disguise or avoid data on your own, nor ask each time. The limit is what leaves: nothing private goes to GitHub (code, tests, docs, pictures, commit messages, pull requests, issues), nor into web searches, published pages or other outside services. Before each commit, check the diff for it.
 - **Never change the sibling project ping-metro, nor remove anything there**: its scanner stays. Only ideas are taken from it.
 - Everything received publicly can be analysed: explained where the meaning is certain, and always shown raw.
 - The user wants to see AirTags: their row is always on the first page, also with none.
@@ -42,9 +43,9 @@ android-around shows what the user's phone can hear around it and people cannot:
 - `Route` (plain Kotlin, unit-tested): metres walked, `wentAlong`, rough distances, `trendOf`. `RouteView`: the way without a map, hidden when names are hidden.
 - `HomeScreen`: the first page and the way between pages, a list of texts such as `kind LOST` or `device <address>`. With `recorded <start>` in it, everything is about that recording. `DeviceScreens`, `WifiScreen`, `RadarScreen`, `SettingsScreen`.
 - `Metro`, `Accent`, `Theme`, `Ui`: from Monitor.
-- `tools/scans.py` tells what raw logs contain, in totals only. Copy the logs outside of the repo and delete them afterwards.
-- `tools/patterns.py` finds patterns in the devices (devices, rhythm, signals, unexplained), and `tools/together.py` joins Around's scans with an export of android-monitor (events, starts, servers) by time. Their output has real names, apps and servers: keep it out of the repo.
-- `tools/disguise.py` makes disguised copies of scans with all their data, for testing (the user asked for it). They are in `recording-test/`, ignored by git, and in a second app on the phone, "Around demo" (`./gradlew assembleDemo`, `uk.co.ekult.around.demo`). Test there; the real scans are only ever read.
+- `tools/scans.py` tells what raw logs contain, in totals only. Copy the logs outside of the repo or into `recording*/` (ignored by git); they may be kept and read in full.
+- `tools/patterns.py` finds patterns in the devices (devices, rhythm, signals, unexplained), and `tools/together.py` joins Around's scans with an export of android-monitor (events, starts, servers) by time. Their output has real names, apps and servers: read it freely, but never commit it.
+- `tools/disguise.py` makes disguised copies of scans with all their data, for testing (the user asked for it). They are in `recording-test/`, ignored by git, and in a second app on the phone, "Around demo" (`./gradlew assembleDemo`, `uk.co.ekult.around.demo`). Try there whatever could change or delete scans: the real ones are read freely, but never changed.
 - `tools/lists.py` makes `companies.txt`, `services.txt` and `oui.txt` in the assets. They are not in git (the terms of the Bluetooth SIG do not grant passing them on): run it after cloning.
 
 ## Traps
@@ -53,7 +54,7 @@ android-around shows what the user's phone can hear around it and people cannot:
 - A box often has another name on each band: its row says all of them.
 - The g55 has no 6 GHz Wi-Fi: those networks can never be heard.
 - `uiautomator dump` does not work while the film plays (it waits for the screen to rest): tap by position.
-- **Before a screenshot from the PC**, hide the names: `adb shell am start -n uk.co.ekult.around/.MainActivity --ez hide true`. It can only hide; showing them again is in the menu. Never open an unhidden page from the PC, nor print a recording.
+- **Before a screenshot for the repo** (README, pull request), hide the names: `adb shell am start -n uk.co.ekult.around/.MainActivity --ez hide true`. It can only hide; showing them again is in the menu. For testing, leave them shown, and save those screenshots outside of the repo.
 - Apple's Find My (type 12): 2 bytes long means that the owner was near lately, 25 bytes that it is away. Bits 4 and 5 of the state: 1 AirTag, 2 other tags, 3 AirPods, 0 Apple device (from AirGuard, for the long form). In the short form they are only taken as "probably".
 - Finders use "static" addresses but change them: `changesAnyway`. Do not call them recognisable.
 - Logitech's devices give the number of IBM (0x0003) as their company: their service 0xFE61 tells the truth (`LOGITECH`).
