@@ -1,6 +1,7 @@
 package uk.co.ekult.around
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -19,7 +20,7 @@ object Hide {
     }
 
     fun set(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("on", on).apply()
+        prefs(context).edit { putBoolean("on", on) }
         state.value = on
     }
 }

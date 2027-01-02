@@ -16,10 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,7 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 private const val FIRST = 10
 private const val GROW_MS = 700
 
-private fun momentText(haul: Haul) = Kept(haul.crowd!!.momentOf(haul.at), 0, 0).whenText
+private fun momentText(haul: Haul) = whenText(haul.crowd!!.momentOf(haul.at))
 
 /** The way to the ranking; nothing before the first scan. */
 @Composable
@@ -47,7 +44,6 @@ fun BusyScreen(album: Album, kept: List<Kept>, onRadar: (Long, Crowd) -> Unit) =
     val hidden by Hide.on.collectAsStateWithLifecycle()
     val busiest = album.busiest
     val there = remember(kept) { kept.mapTo(HashSet()) { it.at } }
-    var all by rememberSaveable { mutableStateOf(false) }
     Title("busiest moments")
     ReadingNote()
     val best = busiest.firstOrNull() ?: return@Page Body("Nothing yet. Every 10-minute scan and every walk comes in by itself.")
@@ -67,10 +63,9 @@ fun BusyScreen(album: Album, kept: List<Kept>, onRadar: (Long, Crowd) -> Unit) =
     }
     val grown = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grown.animateTo(1f, tween(GROW_MS)) }
-    busiest.take(if (all) busiest.size else FIRST).forEachIndexed { i, haul ->
+    Few(busiest, FIRST) { i, haul ->
         BusyLine(i + 1, haul, best.crowd.devices, haul.at in there, { grown.value }) { onRadar(haul.at, haul.crowd!!) }
     }
-    if (!all && busiest.size > FIRST) SmallButton("Show all ${busiest.size}") { all = true }
     Heading("where")
     val marks = remember(busiest) { busiest.take(FIRST).mapIndexedNotNull { i, haul -> haul.crowd?.place?.let { Mark(haul.at, "${i + 1}", it) } } }
     PlacesMap(marks, null, hidden, "The numbers are those of the ranking.")

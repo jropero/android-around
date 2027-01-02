@@ -38,7 +38,7 @@ fun RouteView(route: Route, whole: Around, moment: Around, step: Int) {
         val scale = (size.width - 2 * edge) / wide
         fun at(spot: Spot) = Offset((edge + (spot.x - west) * scale).toFloat(), (size.height - edge - (spot.y - south) * scale).toFloat())
         drawRect(Metro.Bar)
-        spots.zipWithNext { a, b -> drawLine(Metro.Faint, at(a), at(b), 3.dp.toPx(), StrokeCap.Round) }
+        spots.zipWithNext().forEach { (a, b) -> drawLine(Metro.Faint, at(a), at(b), 3.dp.toPx(), StrokeCap.Round) }
         moment.sights.forEach { sight -> loudest[sight.id]?.let { drawCircle(colorOf(sight), (if (sight.meaning.airTag) 7 else 4).dp.toPx(), at(it), 0.8f) } }
         route.spotAt(Route.middle(step))?.let {
             drawCircle(Metro.Paper, 10.dp.toPx(), at(it))

@@ -9,7 +9,7 @@
 - [ ] **Sensors that tell their values**: thermometers and others (Theengs decoder lists over 140).
 - [ ] **Quick Settings tile** to start the 10 minutes without opening the app.
 - [ ] **Classic Bluetooth** (cars, old headphones): needs an active search, so it is not only listening.
-- [ ] **Other senses**: mobile network cells, GPS satellites, magnetic fields, sounds above hearing (measured in memory, never recorded).
+- [ ] **Other senses**: mobile network cells, GPS satellites and the magnetic field are in the raw logs (`Senses`), but no page shows them yet. Sounds above hearing (measured in memory, never recorded).
 - [ ] **Devices on the own Wi-Fi**: the internet permission is only for the map; ask the user first.
 
 Not possible on the g55: air pressure and UWB (no sensor for them).

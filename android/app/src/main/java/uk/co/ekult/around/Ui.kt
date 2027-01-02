@@ -7,20 +7,40 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,3 +128,60 @@ fun RadioRow(text: String, chosen: Boolean, onClick: () -> Unit) = Row(
 @Composable
 fun OpenBlock(open: Boolean, content: @Composable ColumnScope.() -> Unit) =
     Column(if (open) Modifier.fillMaxWidth().background(Metro.Bar).padding(12.dp) else Modifier.fillMaxWidth(), content = content)
+
+/** A page that scrolls, above its [bar] if it has one. */
+@Composable
+fun Page(bar: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(GUTTER, 16.dp),
+        Arrangement.spacedBy(18.dp), content = content,
+    )
+    bar()
+}
+
+@Composable
+fun Legend(color: Color, text: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Canvas(Modifier.size(12.dp)) { drawRect(color) }
+    Small(text, Metro.Ink)
+}
+
+@Composable
+fun <T> Chips(items: List<T>, chosen: Int, text: (T) -> String, onPick: (T) -> Unit) = LazyRow(
+    Modifier.fillMaxWidth().selectableGroup(), rememberLazyListState(chosen.coerceAtLeast(0)), horizontalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    itemsIndexed(items) { i, item ->
+        val lit = i == chosen
+        Box(
+            Modifier.background(if (lit) Metro.Cobalt else Metro.Bar).selectable(lit, role = Role.Tab) { onPick(item) }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+            Alignment.Center,
+        ) { Text(text(item), color = if (lit) Color.White else Metro.Ink, fontSize = 18.sp) }
+    }
+}
+
+@Composable
+fun PlayerButton(text: String, spoken: String?, modifier: Modifier, onClick: () -> Unit) = Box(
+    modifier.tap(label = spoken, onClick = onClick).background(Metro.Bar).heightIn(min = 52.dp).semantics { spoken?.let { contentDescription = it } },
+    Alignment.Center,
+) { Text(text, fontSize = 22.sp) }
+
+@Composable
+fun Mono(text: String) = Text(text, color = Metro.Ink, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = FontFamily.Monospace)
+
+/** Two tiles of the same height. */
+@Composable
+fun Pair2(left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) = Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
+    left(Modifier.weight(1f).fillMaxHeight())
+    right(Modifier.weight(1f).fillMaxHeight())
+}
+
+/** The first [most] of a list, and all of it after a tap. */
+@Composable
+fun <T> Few(list: List<T>, most: Int, row: @Composable (Int, T) -> Unit) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    list.take(if (all) list.size else most).forEachIndexed { i, one -> row(i, one) }
+    if (!all && list.size > most) SmallButton("Show all ${list.size}") { all = true }
+}
+
+/** Instead of a page that is only about names. */
+@Composable
+fun HiddenNote() = Body("Names are hidden now. The menu of the first page shows them again.")

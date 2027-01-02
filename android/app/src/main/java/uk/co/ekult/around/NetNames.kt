@@ -1,8 +1,6 @@
 package uk.co.ekult.around
 
 import android.content.Context
-import android.util.Log
-import java.io.File
 import java.text.Normalizer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -10,7 +8,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** What the name of a network looks like, by fixed rules: nothing is asked anywhere. */
 enum class NameKind {
@@ -188,7 +185,7 @@ fun namesIn(points: List<Point>): Set<String> = points.mapNotNullTo(LinkedHashSe
 
 /** Only on the phone, and apart from the collection, which has no names: it can be made again from the scans. */
 object NetNames {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val file = jsonFile<NameBook>("names")
     private val state = MutableStateFlow(NameBook())
     val book: StateFlow<NameBook> = state
     private val left = MutableStateFlow(0)
@@ -196,13 +193,10 @@ object NetNames {
     private var loaded = false
     private val filling = Mutex()
 
-    private fun file(context: Context) = File(context.filesDir, "names.json")
-
     /** The scans that are not in it yet. Saved in parts, as the first time takes a while. */
     suspend fun fill(context: Context, kept: List<Kept>, snaps: List<Snap>) = filling.withLock {
         if (!loaded) {
-            // One that cannot be read is made again.
-            if (file(context).exists()) runCatching { json.decodeFromString<NameBook>(file(context).readText()) }.onSuccess { if (!it.isOld) state.value = it }
+            file.read(context)?.takeIf { !it.isOld }?.let { state.value = it }
             loaded = true
         }
         val old = state.value
@@ -220,19 +214,11 @@ object NetNames {
                     left.value--
                     recording?.let { book.with(at, it.points, short, short || at < over, it.fixes, card) } ?: book
                 }
-                save(context, book)
+                file.write(context, book)
                 state.value = book
             }
         } finally {
             left.value = 0
         }
-    }
-
-    private fun save(context: Context, book: NameBook) {
-        runCatching {
-            val temporary = File(context.filesDir, "names.new")
-            temporary.writeText(json.encodeToString(book))
-            check(temporary.renameTo(file(context)))
-        }.onFailure { Log.w("Around", "the names were not saved", it) }
     }
 }

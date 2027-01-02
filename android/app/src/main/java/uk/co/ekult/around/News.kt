@@ -3,18 +3,13 @@ package uk.co.ekult.around
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.os.PowerManager
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 private const val FINDS = "finds"
 private const val QUIET = "newcomers"
-private const val FINDS_ID = 4
-private const val QUIET_ID = 5
 private const val AWAKE_MS = 60_000L
 
 /** What a notification says. [loud]: a type that was never caught before, by day. */
@@ -73,7 +68,7 @@ object News {
 
     /** After a short scan: into the collection, and told if it is worth it. */
     suspend fun after(context: Context) {
-        val lock = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "around:news").apply { acquire(AWAKE_MS) }
+        val lock = context.wakeLock("news").apply { acquire(AWAKE_MS) }
         try {
             val prefs = begun(context)
             History.load(context)
@@ -100,12 +95,11 @@ object News {
                 NotificationChannel(QUIET, "Newcomers, and what came at night", NotificationManager.IMPORTANCE_LOW),
             ),
         )
-        val open = Intent(context, MainActivity::class.java).putExtra(MainActivity.DIARY, true)
         manager.notify(
             if (tell.loud) FINDS_ID else QUIET_ID,
             Notification.Builder(context, if (tell.loud) FINDS else QUIET).setSmallIcon(R.drawable.ic_radar).setAutoCancel(true)
                 .setContentTitle(tell.title).setContentText(tell.text).setStyle(Notification.BigTextStyle().bigText(tell.text))
-                .setContentIntent(PendingIntent.getActivity(context, 3, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build(),
+                .setContentIntent(openApp(context, diary = true)).build(),
         )
     }
 }

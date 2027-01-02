@@ -1,10 +1,8 @@
 package uk.co.ekult.around
 
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
@@ -35,7 +33,7 @@ data class Snap(val at: Long, val length: Long, val counts: List<Int>, val conne
     val wifi get() = counts[Group.WIFI.ordinal]
     val kept get() = Kept(at, length, devices)
     val file get() = "$at-$length-${counts.joinToString(".")}-$connected-$airTags-${if (moved) 1 else 0}.json.gz"
-    private val local get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
+    private val local get() = localAt(at)
     val day: LocalDate get() = local.toLocalDate()
     val slot get() = local.toLocalTime().toSecondOfDay() / (SNAP_MINUTES * 60)
 
@@ -88,7 +86,7 @@ class Day(snaps: List<Snap>) : Tiles {
         val snap = slots[step] ?: return ""
         return when (group) {
             Group.WIFI -> if (snap.connected > 0) "${snap.connected} devices connected" else ""
-            Group.AWAY -> if (snap.airTags == 1) "1 AirTag" else if (snap.airTags > 0) "${snap.airTags} AirTags" else ""
+            Group.AWAY -> if (snap.airTags > 0) countOf(snap.airTags, "AirTag") else ""
             else -> ""
         }
     }

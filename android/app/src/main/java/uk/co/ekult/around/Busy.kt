@@ -7,8 +7,7 @@ import kotlinx.serialization.Serializable
  * [kinds]: how many of each colour of the radar, in the order of [Dot]. 0 [devices]: looked for, but not known.
  */
 @Serializable
-class Crowd(val step: Int, val devices: Int, val kinds: List<Int> = emptyList(), val place: Place? = null) {
-    fun at(place: Place?) = Crowd(step, devices, kinds, place)
+data class Crowd(val step: Int, val devices: Int, val kinds: List<Int> = emptyList(), val place: Place? = null) {
     /** When it was, for a scan that began at [start]. */
     fun momentOf(start: Long) = start + Film.restAt(step).toLong()
 

@@ -8,16 +8,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
-
-private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
-private fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(CLOCK)
-
-private fun long(ms: Long) = if (ms < 3_600_000) span(ms) else "${ms / 3_600_000} h ${ms / 60_000 % 60} min"
-private fun countOf(count: Int, one: String) = if (count == 1) "1 $one" else "$count ${one}s"
 
 /** The switch on the first page, and what the walk does now. */
 @Composable
@@ -37,9 +28,9 @@ fun WalkBlock() {
         }
     }
     if (now.moving) {
-        Body("Walking: ${long(time - now.since)}, ${metresText(now.metres)}. You can turn the screen off.")
+        Body("Walking: ${longSpan(time - now.since)}, ${metresText(now.metres)}. You can turn the screen off.")
     } else {
-        Body("Resting since ${clock(now.changed)}. It goes on by itself when you move.")
+        Body("Resting since ${clockText(now.changed)}. It goes on by itself when you move.")
     }
 }
 
@@ -47,7 +38,7 @@ fun WalkBlock() {
 @Composable
 fun WalkRow(walk: Walk, scans: List<Kept>, onOpen: () -> Unit) = OpenRow(
     scans.first().whenText,
-    listOf(Say("a walk: ${long(scans.sumOf { it.length })} of listening, ${metresText(walk.metres)}" + if (walk.end == null) ", goes on" else "")),
+    listOf(Say("a walk: ${longSpan(scans.sumOf { it.length })} of listening, ${metresText(walk.metres)}" + if (walk.end == null) ", goes on" else "")),
     onClick = onOpen,
 )
 
@@ -60,12 +51,12 @@ fun WalkScreen(walk: Walk?, kept: List<Kept>, album: Album, onPlay: (Kept) -> Un
         return@Page
     }
     val last = scans.last()
-    Small("${scans.first().whenText} to ${clock(last.at + last.length)}" + if (walk.end == null) ", and it goes on." else ".")
+    Small("${scans.first().whenText} to ${clockText(last.at + last.length)}" + if (walk.end == null) ", and it goes on." else ".")
     val starts = scans.mapTo(HashSet()) { it.at }
     val pace = paceOf(album.hauls.filter { it.at in starts })
     if (pace.walked + pace.rode > 0) Body(wayText(pace) + ".")
     val rests = restsOf(scans)
-    Body("It listened for ${long(scans.sumOf { it.length })}" + if (rests.isEmpty()) ", without a rest." else ", with ${countOf(rests.size, "rest")} of ${long(rests.sum())} in total.")
+    Body("It listened for ${longSpan(scans.sumOf { it.length })}" + if (rests.isEmpty()) ", without a rest." else ", with ${countOf(rests.size, "rest")} of ${longSpan(rests.sum())} in total.")
     BigButton("play the walk") { onPlay(scans.first()) }
     Small("One scan after the other, without the rests. 10 minutes take 2.")
     val fresh = scans.flatMap { album.newIn(it.at) }.sortedByDescending { it.grade }
@@ -73,5 +64,5 @@ fun WalkScreen(walk: Walk?, kept: List<Kept>, album: Album, onPlay: (Kept) -> Un
     if (fresh.isEmpty()) Small("Nothing new this time.")
     fresh.forEach { one -> OpenRow(one.name, listOf(Say(one.grade.label, quiet = true))) { onType(one) } }
     Heading(countOf(scans.size, "scan"))
-    scans.forEach { one -> OpenRow("${clock(one.at)} to ${clock(one.at + one.length)}", listOf(Say("${one.devices} addresses in ${span(one.length)}"))) { onScan(one) } }
+    scans.forEach { one -> OpenRow("${clockText(one.at)} to ${clockText(one.at + one.length)}", listOf(Say("${one.devices} addresses in ${span(one.length)}"))) { onScan(one) } }
 }

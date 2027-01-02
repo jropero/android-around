@@ -1,9 +1,7 @@
 package uk.co.ekult.around
 
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import kotlinx.serialization.Serializable
 
 /** What was heard, only counted: no names, no addresses, no places. Of one scan, or of many added up. */
@@ -28,7 +26,8 @@ class Tally(
     )
 }
 
-private infix fun Map<String, Int>.and(o: Map<String, Int>) = (keys + o.keys).associateWith { (this[it] ?: 0) + (o[it] ?: 0) }
+/** Added up key by key. */
+infix fun Map<String, Int>.and(o: Map<String, Int>) = (keys + o.keys).associateWith { (this[it] ?: 0) + (o[it] ?: 0) }
 private fun <T> Iterable<T>.counted(what: (T) -> String?) = mapNotNull(what).groupingBy { it }.eachCount()
 
 /** [card]: who made the radio of an address. */
@@ -52,24 +51,22 @@ class Hour(val scans: Int = 0, val addresses: Int = 0)
 /** A type in the short scans of a day. [at]: the first scan with it, or the first where it was certain. [scans]: in how many.
  * [place]: the first that is known, as only some short scans ask for a position. */
 @Serializable
-class DayCatch(val at: Long, val sure: Boolean, val scans: Int, val count: Int, val place: Place? = null)
+data class DayCatch(val at: Long, val sure: Boolean, val scans: Int, val count: Int, val place: Place? = null)
 
 /** The short scans of a day, added up: one by one they would be too many to keep for good. [ledger]: phone state and sensors.
  * [rules]: as in [Haul], the oldest that any of its [finds] was read with.
  * [sum]: each scan counts again, so its parts are what is there at a time. Counting an address once a day was tried: then what
  * stays counts once, and what changes its address again and again. */
 @Serializable
-class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap(), val ledger: Ledger = Ledger(), val rules: Int = 1) {
+data class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(), val hours: Map<Int, Hour> = emptyMap(), val finds: Map<String, DayCatch> = emptyMap(), val ledger: Ledger = Ledger(), val rules: Int = 1) {
     val date: LocalDate get() = LocalDate.parse(day)
-
-    fun with(ledger: Ledger = this.ledger, finds: Map<String, DayCatch> = this.finds) = DayTally(day, scans, sum, hours, finds, ledger, rules)
 }
 
 /** A short scan, already counted. */
 class Short(val at: Long, val tally: Tally, val finds: List<Catch>, val ledger: Ledger = Ledger())
 
 fun List<DayTally>.with(short: Short): List<DayTally> {
-    val local = Instant.ofEpochMilli(short.at).atZone(ZoneId.systemDefault())
+    val local = localAt(short.at)
     val day = local.toLocalDate().toString()
     val old = find { it.day == day } ?: DayTally(day, rules = RULES)
     val hour = old.hours[local.hour] ?: Hour()
@@ -88,8 +85,8 @@ fun List<DayTally>.with(short: Short): List<DayTally> {
 /** The same day with its short scans read again by the rules of now. If some of them are gone, what only those had stays, and so do the sums. */
 fun DayTally.readAgain(shorts: List<Short>): DayTally {
     val new = shorts.sortedBy { it.at }.fold(emptyList<DayTally>()) { all, one -> all.with(one) }.find { it.day == day }
-    if (new == null || shorts.size < scans) return DayTally(day, scans, sum, hours, finds + new?.finds.orEmpty(), ledger, RULES)
-    return DayTally(day, new.scans, new.sum, new.hours, new.finds, ledger, RULES)
+    if (new == null || shorts.size < scans) return copy(finds = finds + new?.finds.orEmpty(), rules = RULES)
+    return new.copy(ledger = ledger, rules = RULES)
 }
 
 /** A part of a whole. [key] is what it was counted by. */

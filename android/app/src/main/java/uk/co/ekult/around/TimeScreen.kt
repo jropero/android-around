@@ -24,12 +24,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -56,7 +52,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -69,10 +64,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -81,12 +72,6 @@ import kotlinx.coroutines.withContext
 /** So much faster than it was: 10 minutes in 2. */
 private const val FASTER = 5
 private const val SEEK_MS = 220
-private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
-private val START = DateTimeFormatter.ofPattern("HH:mm")
-private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-
-private fun textAt(ms: Long, format: DateTimeFormatter) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(format)
-
 /** A scan as a film, on the full screen. [step]: where it was stopped. */
 @Composable
 fun TimeScreen(
@@ -180,7 +165,7 @@ private fun Player(
     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(vertical = 14.dp), Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = GUTTER), Arrangement.spacedBy(10.dp), Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                val clock by remember { derivedStateOf { textAt(realAt(time), CLOCK) } }
+                val clock by remember { derivedStateOf { secondsText(realAt(time)) } }
                 Text(clock, color = Metro.Head, fontSize = 46.sp, lineHeight = 50.sp, fontWeight = FontWeight.Light)
                 if (title != null) {
                     Box(Modifier.heightIn(min = 40.dp), Alignment.CenterStart) {
@@ -188,7 +173,7 @@ private fun Player(
                     }
                 } else if (scan != null) {
                     Box(Modifier.tap(!playing && pickable, "choose another scan") { choosing = !choosing }.heightIn(min = 40.dp), Alignment.CenterStart) {
-                        Small(textAt(scan.at, DAY) + if (playing) "" else if (choosing) ", close" else ", other scans ›", Metro.Ink)
+                        Small(dayText(scan.at) + if (playing) "" else if (choosing) ", close" else ", other scans ›", Metro.Ink)
                     }
                 }
             }
@@ -218,10 +203,10 @@ private fun Player(
             }
             Timeline(film, { time }, now) { at, done -> rest(at, done) }
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Small(textAt(realAt(0f), START))
+                Small(clockText(realAt(0f)))
                 if (film.pace.any { it != null }) Legend(Accent.GREEN.color, "you move")
                 if (film.tags.isNotEmpty()) Legend(Metro.Amber, "AirTag")
-                Small(textAt(realAt(film.steps * STEP_MS.toFloat()), START))
+                Small(clockText(realAt(film.steps * STEP_MS.toFloat())))
             }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                 PlayerButton("‹", "10 seconds back", Modifier.weight(1f)) { rest(now - 1) }
@@ -279,17 +264,11 @@ private fun Nearest(film: Film, step: Int, onOpen: (String) -> Unit) {
     }
 }
 
-@Composable
-fun Legend(color: Color, text: String) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-    Canvas(Modifier.size(12.dp)) { drawRect(color) }
-    Small(text, Metro.Ink)
-}
-
 /** Everything about the moment where the film was stopped. */
 @Composable
 fun MomentScreen(whole: Around, moment: Around, scan: Kept?, step: Int, at: Long? = null, rows: @Composable () -> Unit) = Page {
     val whenAt = at ?: scan?.let { it.at + Film.restAt(step).toLong() }
-    Title(if (whenAt == null) "that moment" else "at ${textAt(whenAt, CLOCK)}")
+    Title(if (whenAt == null) "that moment" else "at ${secondsText(whenAt)}")
     whole.route?.walkedAt(Route.middle(step))?.let { Small("$it m walked until then") }
     rows()
     whole.route?.let { RouteView(it, whole, moment, step) }
@@ -305,29 +284,10 @@ private fun ScanPicker(scan: Kept, all: List<Kept>, onScan: (Kept) -> Unit) {
     val days = remember(all) { all.map { it.day }.distinct().sorted() }
     val ofDay = remember(all, scan) { all.filter { it.day == scan.day }.sortedBy { it.at } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chips(days, days.indexOf(scan.day), { it.format(DAY) }) { day -> all.nearestOn(day, scan)?.let(onScan) }
-        Chips(ofDay, ofDay.indexOf(scan), { Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).format(START) }, onScan)
+        Chips(days, days.indexOf(scan.day), ::dayText) { day -> all.nearestOn(day, scan)?.let(onScan) }
+        Chips(ofDay, ofDay.indexOf(scan), { clockText(it.at) }, onScan)
     }
 }
-
-@Composable
-fun <T> Chips(items: List<T>, chosen: Int, text: (T) -> String, onPick: (T) -> Unit) = LazyRow(
-    Modifier.fillMaxWidth().selectableGroup(), rememberLazyListState(chosen.coerceAtLeast(0)), horizontalArrangement = Arrangement.spacedBy(8.dp),
-) {
-    itemsIndexed(items) { i, item ->
-        val lit = i == chosen
-        Box(
-            Modifier.background(if (lit) Metro.Cobalt else Metro.Bar).selectable(lit, role = Role.Tab) { onPick(item) }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
-            Alignment.Center,
-        ) { Text(text(item), color = if (lit) Color.White else Metro.Ink, fontSize = 18.sp) }
-    }
-}
-
-@Composable
-fun PlayerButton(text: String, spoken: String?, modifier: Modifier, onClick: () -> Unit) = Box(
-    modifier.tap(label = spoken, onClick = onClick).background(Metro.Bar).heightIn(min = 52.dp).semantics { spoken?.let { contentDescription = it } },
-    Alignment.Center,
-) { Text(text, fontSize = 22.sp) }
 
 /** Bars of who is there: taller is more. Above them the key moments, which a tap jumps to; below, when the phone moved. */
 @Composable

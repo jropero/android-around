@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
-import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,13 +42,11 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
-private val DAY = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 /** Of each scan, while a day is played: a full day in a minute. */
 private const val SLOT_MS = 210f
 
@@ -70,7 +67,7 @@ fun HistoryScreen(onOpen: (Snap) -> Unit) {
         }
         var picked by rememberSaveable { mutableStateOf<String?>(null) }
         val chosen = picked?.let(LocalDate::parse)?.takeIf { it in days } ?: days.last()
-        Chips(days, days.indexOf(chosen), { it.format(DAY) }) { picked = it.toString() }
+        Chips(days, days.indexOf(chosen), ::dayText) { picked = it.toString() }
         val day = remember(all, chosen) { Day(all.filter { it.day == chosen }) }
         DayView(day, chosen, onOpen)
     }
@@ -92,7 +89,7 @@ private fun Needs() {
     if (!free) {
         Body("To save battery, Android delays the scans while the phone rests.", warning = true)
         SmallButton("Let them run on time") {
-            context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+            context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri()))
         }
     }
     if (!always) {

@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -20,17 +18,45 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private const val STAYED_METRES = 25
 
 /** Nearest first, but in steps, so that the rows do not jump every second. */
 fun steady(sights: List<Sight>) = sights.sortedWith(compareBy({ -((it.level + 200) / 10) }, { it.first }, { it.id }))
 
+/** The list that a page is about, such as [Pages.AIRTAGS] or a [Pages.KIND]. */
 @Composable
-fun ListScreen(title: String, about: String, sights: List<Sight>, around: Around, none: String = "None of them is heard now.", onOpen: (String) -> Unit) = LazyColumn(
+fun DeviceList(page: String, around: Around, onOpen: (String) -> Unit) = when (page) {
+    Pages.AIRTAGS -> ListScreen(
+        "AirTags", "An AirTag away from its owner says what it is. With its owner near it says almost nothing, so those are only probable. Its address changes, so the same one may come back as another.",
+        around.sights.filter { it.meaning.airTag }, around,
+        if (around.recorded) "None was heard." else "No AirTag is heard now. Wait a little: tags do not send all the time.", onOpen,
+    )
+    Pages.ALWAYS -> ListScreen(
+        "all the time", "Heard in every minute. If you were on the move, they moved with you: your own things, those of somebody with you, or of others on the same way. If you stayed, they were just there.",
+        around.sights.filter { it.minutes.countOneBits() >= minutesIn(around.at) }, around, "Nothing was heard in every minute.", onOpen,
+    )
+    Pages.ALONG -> ListScreen(
+        "went along with you", "They were close to you at places more than $ALONG_METRES m apart: so they moved too. Your own things, those of somebody with you, or of others on the same way.",
+        around.sights.filter { wentAlong(it, around.route) }, around, "Nothing. Only a device that keeps its address for the whole way can be noticed.", onOpen,
+    )
+    Pages.KNOWN -> ListScreen(
+        "can be recognised", "They say a name, or send from an address that stays the same. Whoever listens in two places, such as a chain of shops, can tell that it is the same device. The others change their address every few minutes to avoid this.",
+        around.sights.filter { it.recognisable }, around, onOpen = onOpen,
+    )
+    else -> {
+        val kind = Pages.after(Pages.KIND, page)?.let(Kind::valueOf)
+        if (kind != null) ListScreen(kind.label, kind.about, around.sights.filter { it.meaning.kind == kind }, around, onOpen = onOpen)
+        else Group.valueOf(page.removePrefix(Pages.GROUP)).let { group ->
+            ListScreen(group.label, group.about, around.sights.filter { it.meaning.kind in group.kinds }, around, onOpen = onOpen)
+        }
+    }
+}
+
+@Composable
+private fun ListScreen(title: String, about: String, sights: List<Sight>, around: Around, none: String = "None of them is heard now.", onOpen: (String) -> Unit) = LazyColumn(
     Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
 ) {
     item { Title(title) }
@@ -53,12 +79,7 @@ fun SightRow(sight: Sight, now: Long, onClick: () -> Unit) = OpenRow(
 )
 
 /** In how many minutes of a recording. */
-private fun presence(minutes: Int) = minutes.countOneBits().let { if (it == 1) "in 1 minute" else "in $it minutes" }
-
-fun span(ms: Long): String {
-    val seconds = (ms / 1000).coerceAtLeast(0)
-    return if (seconds < 60) "$seconds s" else "${seconds / 60} min"
-}
+private fun presence(minutes: Int) = "in ${countOf(minutes.countOneBits(), "minute")}"
 
 @Composable
 fun DevicePage(id: String, around: Around, from: String, onBack: () -> Unit) {
@@ -161,9 +182,6 @@ private fun recognition(sight: Sight): String {
     }
     return if (sight.name == null) address else "$address It also says its name, which may be enough to know it again."
 }
-
-@Composable
-fun Mono(text: String) = Text(text, color = Metro.Ink, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = FontFamily.Monospace)
 
 @Composable
 private fun SignalGraph(history: List<Int?>, slots: Int) = Canvas(Modifier.fillMaxWidth().height(72.dp).semantics { contentDescription = "Signal over time" }) {

@@ -10,8 +10,6 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
@@ -27,9 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val TAG = "Around"
 private const val CHANNEL = "history"
-private const val NOTICE_ID = 3
 
 /**
  * A scan of 30 s every 5 minutes, while the user has it on. The service stays, because Android lets it scan in the background only so;
@@ -46,13 +42,13 @@ class HistoryService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "around:history").apply { setReferenceCounted(false) }
+        lock = wakeLock("history")
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "History", NotificationManager.IMPORTANCE_MIN))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            startForeground(NOTICE_ID, notice(null), FOREGROUND_SERVICE_TYPE_LOCATION or FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            startForeground(HISTORY_ID, notice(null), SCANNING)
         } catch (e: RuntimeException) {
             // Started by Android in the background without the location "all the time": it goes on when the app is opened.
             Log.w(TAG, "history could not start: ${e.javaClass.simpleName}")
@@ -97,7 +93,7 @@ class HistoryService : Service() {
                 before = recording.points.mapTo(HashSet()) { it.bssid }
                 withContext(Dispatchers.IO) { History.save(applicationContext, snap, recording) }
                 Log.i(TAG, "history: ${snap.devices} devices and ${snap.wifi} access points")
-                getSystemService(NotificationManager::class.java).notify(NOTICE_ID, notice(snap))
+                getSystemService(NotificationManager::class.java).notify(HISTORY_ID, notice(snap))
             }
             coroutineContext[Job]?.children?.forEach { it.cancel() }
             if (motion.movedAt != null) ListenService.mayMove()
@@ -123,7 +119,7 @@ class HistoryService : Service() {
     private fun notice(snap: Snap?) = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_radar).setOngoing(true)
         .setContentTitle("A short scan every $SNAP_MINUTES minutes")
         .setContentText(snap?.let { "The last one: ${it.devices} devices, ${it.wifi} Wi-Fi senders" })
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
+        .setContentIntent(openApp(this)).build()
 
     /** The alarm, a restart of the phone or an update of the app. */
     class Wake : BroadcastReceiver() {
@@ -161,7 +157,7 @@ class HistoryService : Service() {
         /** A 10-minute scan has more to tell: a short one that is running is dropped. */
         fun giveWay() = running?.giveWay()
 
-        private fun alarm(context: Context) = PendingIntent.getBroadcast(context, 2, Intent(context, Wake::class.java), PendingIntent.FLAG_IMMUTABLE)
+        private fun alarm(context: Context) = PendingIntent.getBroadcast(context, WAKE_REQUEST, Intent(context, Wake::class.java), PendingIntent.FLAG_IMMUTABLE)
 
         @SuppressLint("MissingPermission") // asked before
         private fun schedule(context: Context) {

@@ -1,6 +1,7 @@
 package uk.co.ekult.around
 
 import android.content.Context
+import androidx.core.content.edit
 import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -21,7 +22,7 @@ object History {
     fun isOn(context: Context) = prefs(context).getBoolean("on", false).also { switch.value = it }
 
     fun set(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean("on", on).apply()
+        prefs(context).edit { putBoolean("on", on) }
         switch.value = on
     }
 

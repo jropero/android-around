@@ -48,18 +48,11 @@ data class Ledger(
 ) {
     operator fun plus(o: Ledger) = Ledger(
         scans + o.scans, states + o.states, screensOn + o.screensOn, charging + o.charging, batterySum + o.batterySum,
-        merged(networks, o.networks), locationOff + o.locationOff, bluetoothOff + o.bluetoothOff, wifiOff + o.wifiOff,
-        own + o.own, merged(ownBands, o.ownBands), lightSum + o.lightSum, lightSamples + o.lightSamples,
+        networks and o.networks, locationOff + o.locationOff, bluetoothOff + o.bluetoothOff, wifiOff + o.wifiOff,
+        own + o.own, ownBands and o.ownBands, lightSum + o.lightSum, lightSamples + o.lightSamples,
         maxOf(lightMax, o.lightMax), accelSamples + o.accelSamples, movingScans + o.movingScans,
         gyroSamples + o.gyroSamples, turningScans + o.turningScans,
     )
-
-    val batteryAvg: Double get() = if (states > 0) batterySum.toDouble() / states else -1.0
-    val lightAvg: Double get() = if (lightSamples > 0) lightSum / lightSamples else -1.0
-
-    private companion object {
-        fun merged(a: Map<String, Int>, b: Map<String, Int>) = (a.keys + b.keys).associateWith { (a[it] ?: 0) + (b[it] ?: 0) }
-    }
 }
 
 /** Reads the phone state, the own connection and the sensors of one raw log. Pure Kotlin. */

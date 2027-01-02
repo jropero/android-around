@@ -1,7 +1,6 @@
 package uk.co.ekult.around
 
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
@@ -91,7 +90,7 @@ private const val WANTED = 3
 private const val DAY_MS = 24 * 3_600_000L
 
 private fun mondayOf(at: Long, zone: ZoneId): LocalDate =
-    Instant.ofEpochMilli(at).atZone(zone).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    dayAt(at, zone).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
 /** Three types for the week of [now], the same until Sunday. First one that was only seen before: it lacks just a sign. */
 fun wantedAt(now: Long, album: Album, zone: ZoneId = ZoneId.systemDefault()): List<Wanted> {

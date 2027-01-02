@@ -1,9 +1,6 @@
 package uk.co.ekult.around
 
 import android.content.Context
-import android.util.Log
-import java.io.File
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -13,7 +10,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** A place is usual once networks of it have been known for this long: before that everything there would be new. */
 private const val USUAL_MS = 24 * 3_600_000L
@@ -73,14 +69,14 @@ private const val NIGHT_BEGINS = 22
 private const val NIGHT_ENDS = 7
 
 fun isNight(at: LocalDateTime) = at.hour >= NIGHT_BEGINS || at.hour < NIGHT_ENDS
-fun isNight(at: Long, zone: ZoneId = ZoneId.systemDefault()) = isNight(Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime())
+fun isNight(at: Long, zone: ZoneId = ZoneId.systemDefault()) = isNight(localAt(at, zone).toLocalDateTime())
 
 /** A night, which belongs to the day on which it ends, or the day between two nights: what the short scans found in it. */
 class Watch(val night: Boolean, val date: LocalDate, val scans: List<Long>, val fresh: List<Species>, val guests: List<Guest>) {
     val isQuiet get() = fresh.isEmpty() && guests.isEmpty()
 }
 
-private fun watchOf(at: Long, zone: ZoneId): Pair<LocalDate, Boolean> = Instant.ofEpochMilli(at).atZone(zone).toLocalDateTime().let { time ->
+private fun watchOf(at: Long, zone: ZoneId): Pair<LocalDate, Boolean> = localAt(at, zone).toLocalDateTime().let { time ->
     (if (time.hour >= NIGHT_BEGINS) time.toLocalDate().plusDays(1) else time.toLocalDate()) to isNight(time)
 }
 
@@ -96,19 +92,16 @@ fun watchesOf(album: Album, guests: List<Guest>, scans: List<Long>, zone: ZoneId
 
 /** Kept apart from the collection, which has no names: made from the short scans, and it can be made from them again. */
 object Guests {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val file = jsonFile<Guestbook>("guests")
     private val state = MutableStateFlow(Guestbook())
     val book: StateFlow<Guestbook> = state
     private var loaded = false
     private val filling = Mutex()
 
-    private fun file(context: Context) = File(context.filesDir, "guests.json")
-
     /** The short scans that are not in it yet. */
     suspend fun fill(context: Context, snaps: List<Snap>) = filling.withLock {
         if (!loaded) {
-            // One that cannot be read is made again.
-            if (file(context).exists()) runCatching { json.decodeFromString<Guestbook>(file(context).readText()) }.onSuccess { state.value = it }
+            file.read(context)?.let { state.value = it }
             loaded = true
         }
         val new = snaps.filter { it.at > state.value.upTo && it.at != Scanner.tapeAt }.sortedBy { it.at }
@@ -118,10 +111,6 @@ object Guests {
             book.with(snap.at, Scanner.explain(context, recording, hide = false).sights, recording.points)
         }
         state.value = book
-        runCatching {
-            val temporary = File(context.filesDir, "guests.new")
-            temporary.writeText(json.encodeToString(book))
-            check(temporary.renameTo(file(context)))
-        }.onFailure { Log.w("Around", "the newcomers were not saved", it) }
+        file.write(context, book)
     }
 }

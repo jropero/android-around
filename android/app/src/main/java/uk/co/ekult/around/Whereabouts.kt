@@ -1,15 +1,12 @@
 package uk.co.ekult.around
 
 import android.content.Context
-import android.util.Log
-import java.io.File
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** Fewer access points than this say nothing: one of them may be a phone, or ride in a bus. */
 private const val FEWEST = 3
@@ -94,20 +91,15 @@ fun metres(lat: Double, lon: Double, toLat: Double, toLon: Double) =
 
 /** Gives a place to the finds that GPS did not place. */
 object Whereabouts {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val file = jsonFile<WifiMap>("whereabouts")
     private val filling = Mutex()
     private var map: WifiMap? = null
 
-    private fun file(context: Context) = File(context.filesDir, "whereabouts.json")
-
     /** Where a scan without GPS heard something. [levels]: as in [Heard]. */
-    fun placeIn(context: Context, scan: Recording, levels: List<Int>): Place? = (map ?: read(context))?.placeIn(scan, levels)
-
-    // One that cannot be read is made again.
-    private fun read(context: Context) = file(context).takeIf { it.exists() }?.let { file -> runCatching { json.decodeFromString<WifiMap>(file.readText()) }.getOrNull() }
+    fun placeIn(context: Context, scan: Recording, levels: List<Int>): Place? = (map ?: file.read(context))?.placeIn(scan, levels)
 
     suspend fun fill(context: Context) = filling.withLock {
-        val old = map ?: read(context) ?: WifiMap()
+        val old = map ?: file.read(context) ?: WifiMap()
         var new = old
         fun isOver(at: Long) = at != Scanner.tapeAt
         Recordings.all.value.filter { it.at > old.longTo && isOver(it.at) }.sortedBy { it.at }.chunked(5).forEach { some ->
@@ -121,7 +113,7 @@ object Whereabouts {
         val found = HashMap<Long, Map<String, Place>>()
         for ((at, ids) in Collection.withoutPlace()) {
             if (at in tried) continue
-            val scan = Recordings.read(context, at, log = false) ?: History.read(context, at, log = false)
+            val scan = readScan(context, at, log = false)
             val around = scan?.let { Scanner.explain(context, it, hide = false) }
             if (around != null) {
                 val levels = around.sights.associate { it.id to it.levels } + around.points.associate { it.bssid to it.levels }
@@ -138,10 +130,6 @@ object Whereabouts {
         if (found.isNotEmpty()) Collection.place(context, found)
         if (settled.isNotEmpty() || new.rules != RULES) new = new.hasTried(settled)
         map = new
-        if (new !== old) runCatching {
-            val temporary = File(context.filesDir, "whereabouts.new")
-            temporary.writeText(json.encodeToString(new))
-            check(temporary.renameTo(file(context)))
-        }.onFailure { Log.w("Around", "the places were not saved", it) }
+        if (new !== old) file.write(context, new)
     }
 }

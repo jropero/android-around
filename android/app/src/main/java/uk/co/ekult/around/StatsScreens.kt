@@ -6,14 +6,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,22 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.DayOfWeek
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
 private const val MOST_MAKERS = 20
-private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-
-fun countText(count: Int): String = "%,d".format(Locale.UK, count)
-fun timeText(minutes: Long) = if (minutes < 120) "$minutes minutes" else "%.1f hours".format(Locale.UK, minutes / 60.0)
-
-/** Two tiles of the same height. */
-@Composable
-fun Pair2(left: @Composable (Modifier) -> Unit, right: @Composable (Modifier) -> Unit) = Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
-    left(Modifier.weight(1f).fillMaxHeight())
-    right(Modifier.weight(1f).fillMaxHeight())
-}
 
 /** One bar for each part, under its name; the value stands next to it, so nothing has to be measured by eye. */
 @Composable
@@ -71,7 +58,7 @@ private fun Bars(parts: List<Part>, label: (String) -> String = { it }, onTap: (
 @Composable
 fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels: List<Pair<Int, String>> = emptyList(), newest: Boolean = false) {
     if (values.all { it == null }) return
-    var chosen by rememberSaveable(values.size) { mutableStateOf(if (newest) values.lastIndex else values.indices.filter { values[it] != null }.maxByOrNull { values[it]!! } ?: 0) }
+    var chosen by rememberSaveable(values.size) { mutableIntStateOf(if (newest) values.lastIndex else values.indices.filter { values[it] != null }.maxByOrNull { values[it]!! } ?: 0) }
     val most = values.maxOf { it ?: 0.0 }.coerceAtLeast(0.1)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(if (values.getOrNull(chosen) == null) "no scan then" else says(chosen), fontSize = 18.sp, lineHeight = 23.sp, color = Metro.Strong)
@@ -112,13 +99,13 @@ fun HuntStatsScreen(album: Album, bar: @Composable () -> Unit, open: (String) ->
         { Tile("types caught", "${album.caught.size}", it, detail = "of ${SPECIES.size}") },
         { Tile("rare or better", "$rare", it, Accent.VIOLET.color, detail = "of ${SPECIES.count { one -> one.grade >= Grade.RARE }}") },
     )
-    BusyRow(album) { open("busiest") }
-    NamesRow { open("network names") }
-    OpenRow("all time", listOf(Say("totals, records, and what is still out there", quiet = true))) { open("all time") }
-    OpenRow("what is around", listOf(Say("kinds of devices, and how well they hide", quiet = true))) { open("what is around") }
-    OpenRow("makers", listOf(Say("whose devices you hear most", quiet = true))) { open("makers") }
-    OpenRow("Wi-Fi around", listOf(Say("how safe, how new and how full", quiet = true))) { open("Wi-Fi around") }
-    OpenRow("through the day", listOf(Say("when it is quiet, and when it is not", quiet = true))) { open("through the day") }
+    BusyRow(album) { open(Pages.BUSY) }
+    NamesRow { open(Pages.NAMES) }
+    OpenRow("all time", listOf(Say("totals, records, and what is still out there", quiet = true))) { open(Pages.ALL_TIME) }
+    OpenRow("what is around", listOf(Say("kinds of devices, and how well they hide", quiet = true))) { open(Pages.WHAT) }
+    OpenRow("makers", listOf(Say("whose devices you hear most", quiet = true))) { open(Pages.MAKERS) }
+    OpenRow("Wi-Fi around", listOf(Say("how safe, how new and how full", quiet = true))) { open(Pages.WIFI_STATS) }
+    OpenRow("through the day", listOf(Say("when it is quiet, and when it is not", quiet = true))) { open(Pages.DAY) }
     Small("All of it is worked out on this phone, and grows by itself with every scan.")
 }
 
@@ -244,7 +231,7 @@ fun DayStatsScreen(album: Album) = Page {
     val last = days.takeLast(60)
     if (last.size > 1) {
         Heading("day by day")
-        Columns(last.map { it.sum.addresses.toDouble() / it.scans }, { i -> "${last[i].date.format(DATE)}: ${amount(last[i].sum.addresses.toDouble() / last[i].scans)} devices, ${scans(last[i].scans)}" }, "devices on each day")
+        Columns(last.map { it.sum.addresses.toDouble() / it.scans }, { i -> "${dayText(last[i].date)}: ${amount(last[i].sum.addresses.toDouble() / last[i].scans)} devices, ${countOf(last[i].scans, "scan")}" }, "devices on each day")
     }
     if (days.size < 14) Small("Only ${days.size} ${if (days.size == 1) "day" else "days"} so far: with two weeks or more this says much more.")
 }

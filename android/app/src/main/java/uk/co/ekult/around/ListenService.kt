@@ -8,8 +8,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-import android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.TriggerEvent
@@ -35,10 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-private const val TAG = "Around"
 private const val CHANNEL = "listen"
-private const val RUNNING_ID = 1
-private const val DONE_ID = 2
 private const val LISTEN = "listen"
 private const val WALK = "walk"
 private const val STOP = "stop"
@@ -74,7 +69,7 @@ class ListenService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "around:listen").apply { setReferenceCounted(false) }
+        lock = wakeLock("listen")
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Listening", NotificationManager.IMPORTANCE_LOW))
     }
 
@@ -96,7 +91,7 @@ class ListenService : Service() {
         }
         val busy = state.value != null || walking.value != null || ending
         try {
-            if (!busy) startForeground(RUNNING_ID, if (action == WALK) walkNotice(true) else runningNotice(), TYPES)
+            if (!busy) startForeground(LISTENING_ID, if (action == WALK) walkNotice(true) else runningNotice(), SCANNING)
         } catch (e: RuntimeException) {
             // In the background, without the location "all the time": the walk goes on when the app is opened.
             Log.w(TAG, "could not listen: ${e.javaClass.simpleName}")
@@ -104,7 +99,7 @@ class ListenService : Service() {
             return START_NOT_STICKY
         }
         if (busy) return if (walking.value != null) START_STICKY else START_NOT_STICKY
-        getSystemService(NotificationManager::class.java).cancel(DONE_ID)
+        getSystemService(NotificationManager::class.java).cancel(LISTENED_ID)
         if (action == WALK) {
             startWalk()
             return START_STICKY
@@ -182,7 +177,7 @@ class ListenService : Service() {
 
     private fun leave(notice: Notification?) {
         stopForeground(STOP_FOREGROUND_REMOVE)
-        notice?.let { getSystemService(NotificationManager::class.java).notify(DONE_ID, it) }
+        notice?.let { getSystemService(NotificationManager::class.java).notify(LISTENED_ID, it) }
         ending = false
         stopSelf()
     }
@@ -220,7 +215,7 @@ class ListenService : Service() {
 
     private fun show(moving: Boolean) {
         walking.value = walking.value?.copy(moving = moving, changed = System.currentTimeMillis())
-        getSystemService(NotificationManager::class.java).notify(RUNNING_ID, walkNotice(moving))
+        getSystemService(NotificationManager::class.java).notify(LISTENING_ID, walkNotice(moving))
         Log.i(TAG, if (moving) "walk: moving" else "walk: resting")
     }
 
@@ -374,13 +369,13 @@ class ListenService : Service() {
     }
 
     private fun notice() = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_radar)
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(openApp(this))
 
     private fun Notification.Builder.withStop(text: String) = setOngoing(true).setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         .addAction(
             Notification.Action.Builder(
                 null, text,
-                PendingIntent.getService(this@ListenService, 1, Intent(this@ListenService, ListenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE),
+                PendingIntent.getService(this@ListenService, STOP_REQUEST, Intent(this@ListenService, ListenService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE),
             ).build(),
         ).build()
 
@@ -396,7 +391,6 @@ class ListenService : Service() {
         .setContentText(if (fresh.isNotEmpty()) "New in the collection: ${freshText(fresh)}" else if (tags == 0) "No AirTag away from its owner" else "AirTags away from their owner: $tags").build()
 
     companion object {
-        private const val TYPES = FOREGROUND_SERVICE_TYPE_LOCATION or FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         private val state = MutableStateFlow<Long?>(null)
         private val walking = MutableStateFlow<Walking?>(null)
 

@@ -50,6 +50,9 @@ val Point.isOpen get() = guardOf(capabilities).let { it == Guard.OPEN || it == G
 
 /** What the box tells about itself to help with pairing (WPS). */
 data class Box(val maker: String?, val model: String?, val number: String?, val name: String?) {
+    /** To search for: without its number, which can tell which one it is. */
+    val makerAndModel get() = listOfNotNull(maker, model).distinct().joinToString(" ").ifEmpty { null }
+
     /** Many leave the fields filled with nothing useful. */
     val title get() = listOfNotNull(maker, model, number.takeIf { it != model }).distinct().joinToString(" ").ifEmpty { null }
 }

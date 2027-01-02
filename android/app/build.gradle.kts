@@ -37,6 +37,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // The log does nothing in unit tests.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
+    // Timber would be one more library for a few lines; other phones and Chromebooks are not meant.
+    lint { disable += setOf("LogNotTimber", "ChromeOsAbiSupport") }
 }
 
 dependencies {

@@ -3,22 +3,16 @@ package uk.co.ekult.around
 import android.content.Context
 import android.util.Log
 import java.io.File
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 const val LISTEN_MS = 10 * 60_000L
 const val LOG = ".log.gz"
-private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.ENGLISH)
 
 /** All that was heard while [ListenService] ran. [at]: its start. In [heard], times count from it and the level is the strongest. */
 class Recording(val at: Long, val length: Long, val heard: List<Heard>, val points: List<Point>, val fixes: List<Fix> = emptyList(), val raw: Raw? = null) {
@@ -44,8 +38,6 @@ private fun readLog(file: File): Raw? = runCatching {
     GZIPInputStream(file.inputStream()).bufferedReader().use { reader -> rawOf(generateSequence { runCatching { reader.readLine() }.getOrNull() }) }
 }.getOrNull()
 
-private fun whenText(at: Long): String = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(WHEN)
-
 /** Whole minutes, at least one: a last part of a few seconds does not count. */
 fun minutesIn(length: Long) = ((length + 30_000) / 60_000).toInt().coerceIn(1, (LISTEN_MS / 60_000).toInt())
 
@@ -65,8 +57,6 @@ private class Saved(val at: Long, val length: Long, val devices: List<Device>, v
         val elements: List<Pair<Int, String>>, val levels: List<Int> = emptyList(), val inUse: Boolean = false,
     )
 }
-
-private val json = Json { ignoreUnknownKeys = true }
 
 fun Recording.toText(): String = json.encodeToString(
     Saved(
@@ -96,7 +86,7 @@ data class Kept(val at: Long, val length: Long, val devices: Int) {
     val plain get() = "$at-$length-$devices.json"
     val file get() = "$plain.gz"
     val whenText get() = whenText(at)
-    val day: LocalDate get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
+    val day: LocalDate get() = dayAt(at)
 
     companion object {
         fun of(name: String): Kept? {
@@ -143,7 +133,7 @@ fun pack(folder: File, name: String): Boolean {
 
 /** The scan of another [day] that began nearest to the same time of day as [from], to compare. */
 fun List<Kept>.nearestOn(day: LocalDate, from: Kept): Kept? {
-    fun time(one: Kept) = Instant.ofEpochMilli(one.at).atZone(ZoneId.systemDefault()).toLocalTime().toSecondOfDay()
+    fun time(one: Kept) = localAt(one.at).toLocalTime().toSecondOfDay()
     return filter { it.day == day }.minByOrNull { abs(time(it) - time(from)) }
 }
 
@@ -173,9 +163,9 @@ object Recordings {
     fun packAll(context: Context) {
         val folder = folder(context)
         val done = folder.list().orEmpty().filter { Kept.of(it)?.plain == it }.sorted().map { name ->
-            synchronized(this) { runCatching { pack(folder, name) }.onFailure { Log.w("Around", "a scan was not compressed", it) }.getOrDefault(false) }
+            synchronized(this) { runCatching { pack(folder, name) }.onFailure { Log.w(TAG, "a scan was not compressed", it) }.getOrDefault(false) }
         }
-        if (done.isNotEmpty()) Log.i("Around", "compressed ${done.count { it }} of ${done.size} scans")
+        if (done.isNotEmpty()) Log.i(TAG, "compressed ${done.count { it }} of ${done.size} scans")
     }
 
     fun openLog(context: Context, at: Long) = RawLog(File(folder(context), "$at$LOG"), at)

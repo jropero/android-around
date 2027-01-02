@@ -2,23 +2,19 @@ package uk.co.ekult.around
 
 import android.content.Context
 import android.util.Log
-import java.io.File
-import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** One type found in a scan. [count]: addresses, not devices. */
 @Serializable
-class Catch(val id: String, val sure: Boolean, val count: Int, val place: Place? = null)
+data class Catch(val id: String, val sure: Boolean, val count: Int, val place: Place? = null)
 
 /** What stays of a 10-minute scan for good: totals, and types with the place where the phone heard them best. No names, no addresses. */
 @Serializable
-class Haul(
+data class Haul(
     val at: Long, val length: Long, val walked: Int, val rode: Int, val addresses: Int, val points: Int,
     /** The most in 10 seconds: the fewest devices there can have been. Null if not known. */
     val most: Int?, val finds: List<Catch>,
@@ -27,12 +23,12 @@ class Haul(
     /** Null: not looked for yet. */
     val crowd: Crowd? = null,
 ) {
-    val whenText get() = Kept(at, length, addresses).whenText
+    val whenText get() = whenText(at)
 }
 
 /** [shortUntil]: the last short scan that is in [days]. */
 @Serializable
-class Saving(val since: Long = 0, val hauls: List<Haul> = emptyList(), val days: List<DayTally> = emptyList(), val shortUntil: Long = 0)
+data class Saving(val since: Long = 0, val hauls: List<Haul> = emptyList(), val days: List<DayTally> = emptyList(), val shortUntil: Long = 0)
 
 fun catchesOf(around: Around) = around.finds.map { Catch(it.species.id, it.sure, it.sights.size + it.points.size, it.place) }
 
@@ -41,9 +37,8 @@ fun haulOf(at: Long, around: Around, tally: Tally? = null, ledger: Ledger = Ledg
     catchesOf(around), RULES, tally = tally, ledger = ledger, crowd = crowd,
 )
 
-private fun withLedger(day: DayTally, ledger: Ledger) = day.with(ledger = ledger)
-private fun withLedger(haul: Haul, ledger: Ledger) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, ledger, haul.crowd)
-private fun withCrowd(haul: Haul, crowd: Crowd) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, haul.ledger, crowd)
+/** What a raw log adds up to, or null without one. */
+private fun ledgerIn(log: String?): Ledger? = log?.let { ledgerOf(it.lineSequence()) }
 
 /** The step with the most of them, and how many. */
 fun mostAtOnce(sights: List<Sight>): Pair<Int, Int>? {
@@ -54,7 +49,7 @@ fun mostAtOnce(sights: List<Sight>): Pair<Int, Int>? {
 
 /** One time that a type was met: in a 10-minute scan, or in the short scans of a day. [scans]: in how many. */
 class Meeting(val at: Long, val sure: Boolean, val count: Int, val place: Place?, val short: Boolean, val scans: Int) {
-    val whenText get() = Kept(at, 0, 0).whenText
+    val whenText get() = whenText(at)
 }
 
 /** Everything that was ever found. All of it is worked out from the scans, so that nothing can be counted twice. */
@@ -119,7 +114,7 @@ fun freshText(fresh: List<Species>): String {
 
 /** Kept for good (the user's wish), unlike the scans. */
 object Collection {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val file = jsonFile<Saving>("collection", precious = true)
     private val state = MutableStateFlow(Album(emptyList()))
     val album: StateFlow<Album> = state
     private var saving: Saving? = null
@@ -127,19 +122,8 @@ object Collection {
     /** Scans still to be read, after an update or a time without opening the app. */
     val reading: StateFlow<Int> = left
 
-    private fun file(context: Context) = File(context.filesDir, "collection.json")
-
     @Synchronized
-    fun load(context: Context): Saving = saving ?: run {
-        val file = file(context)
-        val read = if (!file.exists()) Saving() else runCatching { json.decodeFromString<Saving>(file.readText()) }.getOrElse {
-            // Never written over: it cannot be made again from scans that are gone.
-            Log.w("Around", "the collection cannot be read, and is set aside")
-            file.renameTo(File(context.filesDir, "collection-${System.currentTimeMillis()}.broken"))
-            Saving()
-        }
-        show(read)
-    }
+    fun load(context: Context): Saving = saving ?: show(file.read(context) ?: Saving())
 
     private fun show(new: Saving): Saving {
         saving = new
@@ -147,22 +131,16 @@ object Collection {
         return new
     }
 
-    /** Whole or not at all. */
-    private fun save(context: Context, new: Saving) {
-        val temporary = File(context.filesDir, "collection.new")
-        temporary.writeText(json.encodeToString(new))
-        check(temporary.renameTo(file(context))) { "The collection cannot be saved." }
-        show(new)
-    }
+    /** What is shown is always what is saved. False if it could not be. */
+    private fun save(context: Context, new: Saving): Boolean = file.write(context, new).also { if (it) show(new) }
 
     /** What is new by it. */
     @Synchronized
     fun add(context: Context, recording: Recording, around: Around, tally: Tally): List<Species> {
         val old = load(context)
         if (recording.at < old.since) return emptyList()
-        val ledger = Recordings.logText(context, recording.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1)
-        runCatching { save(context, Saving(old.since, old.hauls.filter { it.at != recording.at } + haulOf(recording.at, around, tally, ledger, crowdOf(around, recording.fixes)), old.days, old.shortUntil)) }
-            .onFailure { Log.w("Around", "the collection was not saved", it) }
+        val ledger = ledgerIn(Recordings.logText(context, recording.at)) ?: Ledger(scans = 1)
+        save(context, old.copy(hauls = old.hauls.filter { it.at != recording.at } + haulOf(recording.at, around, tally, ledger, crowdOf(around, recording.fixes))))
         return state.value.newIn(recording.at)
     }
 
@@ -172,15 +150,13 @@ object Collection {
         val old = load(context)
         val new = shorts.filter { it.at > old.shortUntil && it.at >= old.since }
         if (new.isEmpty()) return
-        runCatching { save(context, Saving(old.since, old.hauls, new.fold(old.days) { days, one -> days.with(one) }, new.maxOf { it.at })) }
-            .onFailure { Log.w("Around", "the collection was not saved", it) }
+        save(context, old.copy(days = new.fold(old.days) { days, one -> days.with(one) }, shortUntil = new.maxOf { it.at }))
     }
 
     @Synchronized
     private fun addCrowds(context: Context, crowds: Map<Long, Crowd>) {
         val old = load(context)
-        runCatching { save(context, Saving(old.since, old.hauls.map { haul -> crowds[haul.at]?.let { withCrowd(haul, it) } ?: haul }, old.days, old.shortUntil)) }
-            .onFailure { Log.w("Around", "the busiest moments were not saved", it) }
+        save(context, old.copy(hauls = old.hauls.map { haul -> crowds[haul.at]?.let { haul.copy(crowd = it) } ?: haul }))
     }
 
     private val filling = Mutex()
@@ -190,26 +166,26 @@ object Collection {
         var old = load(context)
         // Older days have no state and sensor counts yet: read their raw logs once while they are still there.
         runCatching {
-            val byDay = snaps.groupBy { Instant.ofEpochMilli(it.at).atZone(ZoneId.systemDefault()).toLocalDate().toString() }
+            val byDay = snaps.groupBy { it.day.toString() }
             var changed = false
             val days = old.days.map { day ->
                 if (day.ledger.scans > 0 || day.scans == 0) return@map day
                 val mine = byDay[day.day].orEmpty()
                 if (mine.isEmpty()) return@map day
                 val ledger = mine.fold(Ledger()) { all, snap ->
-                    all + (History.logText(context, snap.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1))
+                    all + (ledgerIn(History.logText(context, snap.at)) ?: Ledger(scans = 1))
                 }
                 changed = true
-                withLedger(day, ledger)
+                day.copy(ledger = ledger)
             }
             val hauls = old.hauls.map { haul ->
                 if (haul.ledger.scans > 0) return@map haul
-                val ledger = Recordings.logText(context, haul.at)?.let { ledgerOf(it.lineSequence()) } ?: return@map haul
+                val ledger = ledgerIn(Recordings.logText(context, haul.at)) ?: return@map haul
                 changed = true
-                withLedger(haul, ledger)
+                haul.copy(ledger = ledger)
             }
-            if (changed) save(context, Saving(old.since, hauls, days, old.shortUntil))
-        }.onFailure { Log.w("Around", "the older summaries were not added", it) }
+            if (changed) save(context, old.copy(hauls = hauls, days = days))
+        }.onFailure { Log.w(TAG, "the older summaries were not added", it) }
         old = saving ?: old
         val known = old.hauls.filter { it.rules == RULES && it.tally != null }.mapTo(HashSet()) { it.at }
         val long = kept.filter { it.at >= old.since && it.at !in known && it.at != Scanner.tapeAt }.sortedBy { it.at }
@@ -233,7 +209,7 @@ object Collection {
                 addShort(context, some.mapNotNull { snap ->
                     History.read(context, snap.at, log = false)?.let { recording ->
                         val around = Scanner.explain(context, recording, hide = false)
-                        val ledger = History.logText(context, snap.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1)
+                        val ledger = ledgerIn(History.logText(context, snap.at)) ?: Ledger(scans = 1)
                         Short(snap.at, Scanner.tally(context, around), catchesOf(around), ledger)
                     }.also { left.value-- }
                 })
@@ -256,16 +232,15 @@ object Collection {
         val old = load(context)
         val hauls = old.hauls.map { haul ->
             val mine = places[haul.at] ?: return@map haul
-            Haul(
-                haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most,
-                haul.finds.map { if (it.place == null && it.id in mine) Catch(it.id, it.sure, it.count, mine[it.id]) else it }, haul.rules, haul.tally, haul.ledger,
-                haul.crowd?.let { if (it.place == null && Crowd.ID in mine) it.at(mine[Crowd.ID]) else it },
+            haul.copy(
+                finds = haul.finds.map { if (it.place == null && it.id in mine) it.copy(place = mine[it.id]) else it },
+                crowd = haul.crowd?.let { if (it.place == null && Crowd.ID in mine) it.copy(place = mine[Crowd.ID]) else it },
             )
         }
         val days = old.days.map { day ->
-            day.with(finds = day.finds.mapValues { (id, one) -> places[one.at]?.get(id)?.takeIf { one.place == null }?.let { DayCatch(one.at, one.sure, one.scans, one.count, it) } ?: one })
+            day.copy(finds = day.finds.mapValues { (id, one) -> places[one.at]?.get(id)?.takeIf { one.place == null }?.let { one.copy(place = it) } ?: one })
         }
-        runCatching { save(context, Saving(old.since, hauls, days, old.shortUntil)) }.onFailure { Log.w("Around", "the places were not saved", it) }
+        save(context, old.copy(hauls = hauls, days = days))
     }
 
     /**
@@ -298,8 +273,7 @@ object Collection {
     @Synchronized
     private fun putDay(context: Context, day: DayTally): Boolean {
         val old = load(context)
-        return runCatching { save(context, Saving(old.since, old.hauls, old.days.map { if (it.day == day.day) day else it }, old.shortUntil)) }
-            .onFailure { Log.w("Around", "the day was not read again", it) }.isSuccess
+        return save(context, old.copy(days = old.days.map { if (it.day == day.day) day else it }))
     }
 
     /** The scans that are still there do not fill it again. */

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -141,19 +141,26 @@ fun ReadingNote() {
     if (reading > 0) Small("Reading $reading older scans. The numbers still grow.", Metro.Strong)
 }
 
+/** The bar of the hunt, with the open page filled. */
+@Composable
+fun HuntBar(page: String, onTab: (String) -> Unit) = AppBar(
+    listOf(Pages.NEW to R.drawable.ic_new, Pages.FINDINGS to R.drawable.ic_findings, Pages.MAP to R.drawable.ic_map, Pages.STATS to R.drawable.ic_stats)
+        .map { (tab, icon) -> BarAction(icon, Pages.titleOf(tab), chosen = tab == page) { if (tab != page) onTab(tab) } },
+)
+
 /** The rank and what to look for, and what was found for the first time, walk by walk. */
 @Composable
-fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDiary: () -> Unit, onMedals: () -> Unit, onBusy: () -> Unit, onNames: () -> Unit, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
+fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, open: (String) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
     Title("new")
     ReadingNote()
     val outings = remember(album, walks) { outingsOf(album, walks) }
     RankBlock(album)
-    DiaryRow(album, onDiary)
+    DiaryRow(album) { open(Pages.DIARY) }
     val medals = remember(album, outings) { medalsOf(album, outings, System.currentTimeMillis()) }
     val last = medals.filter { it.at != null }.maxByOrNull { it.at!! }
-    OpenRow("medals: ${medals.count { it.at != null }} of ${medals.size}", listOf(Say(last?.let { "the last one: ${it.name}" } ?: "the first one is waiting", quiet = true)), onClick = onMedals)
-    BusyRow(album, onBusy)
-    NamesRow(onNames)
+    OpenRow("medals: ${medals.count { it.at != null }} of ${medals.size}", listOf(Say(last?.let { "the last one: ${it.name}" } ?: "the first one is waiting", quiet = true))) { open(Pages.MEDALS) }
+    BusyRow(album) { open(Pages.BUSY) }
+    NamesRow { open(Pages.NAMES) }
     WantedBlock(album, onType)
     Heading("first finds")
     if (outings.isEmpty()) {
@@ -161,9 +168,7 @@ fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDi
         return@Page
     }
     Small("What you caught for the first time, and when. Types that were only seen are in the findings. ×3: found three times until now.")
-    var all by rememberSaveable { mutableStateOf(false) }
-    outings.take(if (all) outings.size else FEW_OUTINGS).forEachIndexed { i, one -> key(one.trip, one.at) { OutingBlock(one, album, i == 0, onWalk, onScan, onType) } }
-    if (!all && outings.size > FEW_OUTINGS) SmallButton("Show all ${outings.size}") { all = true }
+    Few(outings, FEW_OUTINGS) { i, one -> key(one.trip, one.at) { OutingBlock(one, album, i == 0, { open(Pages.WALK + it) }, onScan, onType) } }
 }
 
 /** The tiles of the [newest] turn over, one after the other. */
@@ -171,7 +176,7 @@ fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDi
 private fun OutingBlock(one: Outing, album: Album, newest: Boolean, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     val fresh = one.fresh
     val amount = if (fresh.isEmpty()) "nothing new" else "${fresh.size} new, +${pointsOf(fresh)} points"
-    val date = Kept(one.at, 0, 0).whenText
+    val date = whenText(one.at)
     val best = one.best?.let { Say("the rarest: ${it.name}, ${it.grade.label}", quiet = true) }
     when (one.trip) {
         Trip.WALK -> OpenRow("walk: $amount", listOfNotNull(Say("$date, ${metresText(one.metres)}" + if (one.goesOn) ", goes on" else ""), best)) { onWalk(one.at) }
@@ -234,7 +239,7 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, 
     // The name of one that is wanted is known already.
     if (look != Look.MISSING || wanted) SearchBlock(one.search)
     if (found.isEmpty()) return@Page
-    var chosen by rememberSaveable { mutableStateOf(found.first().at) }
+    var chosen by rememberSaveable { mutableLongStateOf(found.first().at) }
     var all by rememberSaveable { mutableStateOf(false) }
     val meeting = found.find { it.at == chosen } ?: found.first()
     Heading("where and when")
@@ -243,10 +248,10 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, 
     PlacesMap(places, meeting.at, hidden)
     Column {
         found.take(if (all) found.size else FEW_ROWS).forEachIndexed { i, each ->
-            val place = if (hidden) "" else each.place?.let { ", ${if (it.about) "about " else ""}${it.text}, within ${it.accuracy} m" } ?: ", no position"
+            val place = if (hidden) "" else each.place?.let { ", ${it.says}" } ?: ", no position"
             Column {
                 RadioRow("${i + 1}: ${each.whenText}", each.at == meeting.at) { chosen = each.at }
-                Small("${addresses(each.count)}${if (each.short) ", in ${scans(each.scans)} of that day" else ""}${if (each.sure) "" else ", only seen"}$place")
+                Small("${countOf(each.count, "address", "addresses")}${if (each.short) ", in ${countOf(each.scans, "scan")} of that day" else ""}${if (each.sure) "" else ", only seen"}$place")
             }
         }
     }
@@ -255,7 +260,7 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, 
     // Null while it is read, empty if the scan is gone.
     val around by produceState<Around?>(null, meeting.at, hidden) {
         value = null
-        value = withContext(Dispatchers.IO) { Recordings.read(context, meeting.at, log = false) ?: History.read(context, meeting.at, log = false) }?.let { Scanner.explain(context, it, hidden) } ?: Around(recorded = true)
+        value = withContext(Dispatchers.IO) { readScan(context, meeting.at, log = false) }?.let { Scanner.explain(context, it, hidden) } ?: Around(recorded = true)
     }
     val whole = around
     val find = whole?.finds?.find { it.species.id == one.id }
@@ -268,11 +273,10 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, 
     }
 }
 
-fun scans(count: Int) = if (count == 1) "1 scan" else "$count scans"
 private fun times(found: List<Meeting>): String {
     val long = found.count { !it.short }
     val days = found.count { it.short }
-    return listOfNotNull("in ${scans(long)}".takeIf { long > 0 }, "on $days ${if (days == 1) "day" else "days"} of the history".takeIf { days > 0 }).joinToString(" and ")
+    return listOfNotNull("in ${countOf(long, "scan")}".takeIf { long > 0 }, "on ${countOf(days, "day")} of the history".takeIf { days > 0 }).joinToString(" and ")
 }
 
 /** Only words of the app's own list, the name of a company, or a model, which is shown before: never all that a device says. */
@@ -296,7 +300,7 @@ fun searchOf(sight: Sight, around: Around, hidden: Boolean): String? {
 
 /** The same for a Wi-Fi box. Without the maker of its radio, which is looked up apart. */
 fun searchOf(router: Router, around: Around, hidden: Boolean): String? =
-    (if (hidden) null else router.box?.let { listOfNotNull(it.maker, it.model).distinct().joinToString(" ") }?.ifEmpty { null })
+    (if (hidden) null else router.box?.makerAndModel)
         ?: around.finds.filter { find -> router.points.any { it.bssid in find.points } }.maxByOrNull { it.species.grade }?.species?.search
 
 @Composable
@@ -305,8 +309,6 @@ private fun ModelSearch(model: String) {
     SmallButton("Search for its model") { google(context, model) }
     Small("Google sees only these words: $model")
 }
-
-private fun addresses(count: Int) = if (count == 1) "1 address" else "$count addresses"
 
 @Composable
 fun AllTimeScreen(album: Album) = Page {
@@ -320,10 +322,10 @@ fun AllTimeScreen(album: Album) = Page {
         return@Page
     }
     val minutes = hauls.sumOf { it.length } / 60_000 + album.shortScans * SNAP_MS / 60_000
-    Body("Your phone has listened for ${timeText(minutes)} in ${hauls.size + album.shortScans} scans.")
+    Body("Your phone has listened for ${hoursText(minutes)} in ${hauls.size + album.shortScans} scans.")
     Pair2(
         { Tile("10-minute scans", "${hauls.size}", it, detail = "${hauls.sumOf { one -> one.length } / 60_000} min") },
-        { Tile("short scans", "${album.shortScans}", it, detail = "on ${album.days.size} ${if (album.days.size == 1) "day" else "days"}") },
+        { Tile("short scans", "${album.shortScans}", it, detail = "on ${countOf(album.days.size, "day")}") },
     )
     Pair2(
         { Tile("walked", metresText(hauls.sumOf { one -> one.walked }), it, Accent.EMERALD.color, detail = "while listening") },
@@ -402,7 +404,7 @@ fun ReportScreen(around: Around, recording: Kept?, album: Album, open: (String) 
     val fresh = remember(album, recording.at) { album.newIn(recording.at) }
     if (fresh.isNotEmpty()) {
         Heading("new in your collection: ${fresh.size}")
-        TurningTiles(fresh, album, recording.at) { open("find ${it.id}") }
+        TurningTiles(fresh, album, recording.at) { open(Pages.FIND + it.id) }
     }
     val finds = remember(around) { around.finds.sortedWith(compareBy({ !it.sure }, { -it.species.grade.ordinal })) }
     val rare = finds.filter { it.sure && it.species.grade >= Grade.RARE }
@@ -455,7 +457,7 @@ private fun TurningTile(one: Species, turned: Boolean, modifier: Modifier, times
 @Composable
 private fun FindRow(find: Find, open: (String) -> Unit) {
     val count = find.sights.size + find.points.size
-    OpenRow(find.species.name, listOf(Say("${find.species.grade.label}, ${addresses(count)}", quiet = true))) { open("find ${find.species.id}") }
+    OpenRow(find.species.name, listOf(Say("${find.species.grade.label}, ${countOf(count, "address", "addresses")}", quiet = true))) { open(Pages.FIND + find.species.id) }
 }
 
 /** What in a scan was taken for it. */
@@ -470,7 +472,7 @@ fun FindScreen(id: String, around: Around, album: Album, at: Long?, open: (Strin
     Body(find.species.about)
     if (!find.sure) Small("Only one sign speaks for it, so it may be something else.")
     SearchBlock(find.species.search)
-    OpenRow("in the collection", listOf(Say("when and where it was found", quiet = true))) { open("species $id") }
+    OpenRow("in the collection", listOf(Say("when and where it was found", quiet = true))) { open(Pages.SPECIES + id) }
     val hidden by Hide.on.collectAsStateWithLifecycle()
     val place = find.place ?: remember(album, at) { album.of(find.species).find { it.at == at }?.place }
     place?.let { PlacesMap(listOf(Mark(0, "", it)), 0, hidden) }
@@ -495,15 +497,15 @@ private fun FoundDetails(find: Find, around: Around, open: (String) -> Unit) {
         DeviceDetails(best, around)
     } else if (box != null) {
         Body(nameOf(box))
-        if (!hidden) box.box?.let { listOfNotNull(it.maker, it.model).distinct().joinToString(" ") }?.ifEmpty { null }?.let { ModelSearch(it) }
+        if (!hidden) box.box?.makerAndModel?.let { ModelSearch(it) }
         RouterDetails(box, around, boxes)
     }
     if (count < 2) return
     Heading("the others")
     val moreSights = sights.drop(1)
     val moreBoxes = if (best == null) routers.drop(1) else routers
-    moreSights.take(MOST_ROWS).forEach { sight -> SightRow(sight, around.at) { open("device ${sight.id}") } }
-    moreBoxes.take(MOST_ROWS).forEach { one -> RouterRow(one, around, boxes) { open("router ${one.id}") } }
+    moreSights.take(MOST_ROWS).forEach { sight -> SightRow(sight, around.at) { open(Pages.DEVICE + sight.id) } }
+    moreBoxes.take(MOST_ROWS).forEach { one -> RouterRow(one, around, boxes) { open(Pages.ROUTER + one.id) } }
     val left = (moreSights.size - MOST_ROWS).coerceAtLeast(0) + (moreBoxes.size - MOST_ROWS).coerceAtLeast(0)
     if (left > 0) Small("and $left more, heard less well")
 }

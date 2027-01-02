@@ -81,7 +81,7 @@ class ContextTest {
         assertEquals(mapOf("wifi" to 3, "mobile" to 1), sum.networks)
         assertEquals(30.0, sum.lightSum, 0.001)
         assertEquals(25f, sum.lightMax, 0.001f)
-        assertEquals(160.0 / 3, sum.batteryAvg, 0.001)
-        assertEquals(15.0, sum.lightAvg, 0.001)
+        assertEquals(160, sum.batterySum)
+        assertEquals(15.0, sum.lightSum / sum.lightSamples, 0.001)
     }
 }

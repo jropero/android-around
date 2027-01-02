@@ -1,5 +1,6 @@
 package uk.co.ekult.around
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,13 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -141,7 +142,7 @@ fun RouterDetails(router: Router, around: Around, all: List<Router>) {
         }
     }
     Heading("what it tells everybody")
-    router.devices?.let { Body(if (it == 1) "1 device is connected to it." else "$it devices are connected to it.") }
+    router.devices?.let { Body("${countOf(it, "device is", "devices are")} connected to it.") }
     if (router.channels.isNotEmpty()) {
         router.channels.forEach { (band, load) -> TrafficLight(band, load) }
         Small("How much of the time its channel is in use. The router and other networks nearby share it and take turns. Measured by the router: it changes from moment to moment.")
@@ -220,7 +221,7 @@ private fun Lights(traffic: Traffic, modifier: Modifier) = Canvas(modifier) {
     drawRect(Metro.Faint, style = Stroke(1.dp.toPx()))
 }
 
-private fun cardMaker(context: android.content.Context, router: Router): String? {
+private fun cardMaker(context: Context, router: Router): String? {
     // One look in a long list, not kept: the page is opened now and then.
     val keys = router.points.map { it.bssid }.filterNot(::isMadeUp).map { it.replace(":", "").take(6).uppercase() + "\t" }.toSet()
     if (keys.isEmpty()) return null

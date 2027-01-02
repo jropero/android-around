@@ -53,16 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.delay
-
-private val DATE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
-private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
-private fun local(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
-private fun clock(at: Long) = local(at).format(CLOCK)
 
 private const val FEW_WATCHES = 6
 private const val FEW_GUESTS = 12
@@ -99,8 +90,8 @@ fun newsText(album: Album): String? {
     val guests = book.guests.count { it.at > looked }
     if (types + guests == 0) return null
     return listOfNotNull(
-        if (types == 0) null else if (types == 1) "1 new type" else "$types new types",
-        if (guests == 0) null else if (guests == 1) "1 newcomer" else "$guests newcomers",
+        if (types == 0) null else countOf(types, "new type"),
+        if (guests == 0) null else countOf(guests, "newcomer"),
     ).joinToString(" and ") + " since you last looked"
 }
 
@@ -132,7 +123,7 @@ fun WantedBlock(album: Album, onType: (Species) -> Unit) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
                 Text(one.species.name, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Light)
                 when {
-                    one.caught != null -> Small("caught on ${local(one.caught).format(DATE)}", Metro.Strong)
+                    one.caught != null -> Small("caught on ${dayText(one.caught)}", Metro.Strong)
                     album.isSeen(one.species) -> Small("seen already: one more sign is missing", Metro.Strong)
                 }
                 Small("${one.species.grade.label}, ${one.species.grade.points} points")
@@ -216,7 +207,7 @@ private fun MedalTile(one: Medal, index: Int, modifier: Modifier) {
         if (won) shine.animateTo(1f, tween(SHINE_MS, easing = LinearEasing))
     }
     val done = when {
-        won -> "won on ${local(one.at).format(DATE)}"
+        won -> "won on ${dayText(one.at)}"
         one.goal > 1 -> "${countText(one.have)} of ${countText(one.goal)} ${one.unit}".trim()
         else -> "not yet"
     }
@@ -240,7 +231,7 @@ private fun MedalTile(one: Medal, index: Int, modifier: Modifier) {
             MedalPicture(one, color, ink, Modifier.size(104.dp))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(one.name, fontSize = 19.sp, lineHeight = 23.sp, color = ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (won) local(one.at).format(DATE) else done, fontSize = 14.sp, lineHeight = 18.sp, color = if (won) ink else Metro.Muted)
+                Text(if (won) dayText(one.at) else done, fontSize = 14.sp, lineHeight = 18.sp, color = if (won) ink else Metro.Muted)
             }
         }
         if (shine.value > 0f && shine.value < 1f) {
@@ -305,16 +296,14 @@ fun DiaryScreen(album: Album, snaps: List<Snap>, onSet: () -> Unit, onScan: (Lon
     Small("What the short scans found while you did nothing. A newcomer has never been heard before, at a place you have known for a day or longer. Most phones and tags change their address, so they cannot be told from others and are left out.")
     val watches = remember(album, book, snaps) { watchesOf(album, book.guests, snaps.map { it.at }) }
     if (watches.isEmpty()) Body("No short scan yet.")
-    var all by rememberSaveable { mutableStateOf(false) }
-    watches.take(if (all) watches.size else FEW_WATCHES).forEach { one -> key(one.night, one.date) { WatchBlock(one, album, book, looked, hidden, onScan, onType) } }
-    if (!all && watches.size > FEW_WATCHES) SmallButton("Show all ${watches.size}") { all = true }
+    Few(watches, FEW_WATCHES) { _, one -> key(one.night, one.date) { WatchBlock(one, album, book, looked, hidden, onScan, onType) } }
 }
 
 @Composable
 private fun WatchBlock(one: Watch, album: Album, book: Guestbook, looked: Long, hidden: Boolean, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Column {
-        Heading(if (one.night) "night to ${one.date.format(DATE)}" else one.date.format(DATE))
-        if (one.scans.isNotEmpty()) Small("${scans(one.scans.size)}, ${clock(one.scans.first())} to ${clock(one.scans.last())}")
+        Heading(if (one.night) "night to ${dayText(one.date)}" else dayText(one.date))
+        if (one.scans.isNotEmpty()) Small("${countOf(one.scans.size, "scan")}, ${clockText(one.scans.first())} to ${clockText(one.scans.last())}")
         if (one.night && isPaused(one.date.atStartOfDay())) Small("None from 0:00 to 7:00 until 7 January, because Ping measures its battery use then.")
     }
     if (one.isQuiet) Small(if (one.night) "A quiet night: nothing new." else "Nothing new.")
@@ -322,18 +311,16 @@ private fun WatchBlock(one: Watch, album: Album, book: Guestbook, looked: Long, 
         Small("new in the collection, +${pointsOf(one.fresh)} points", Metro.Strong)
         CaughtTiles(one.fresh, album, onType)
     }
-    var all by rememberSaveable { mutableStateOf(false) }
-    one.guests.take(if (all) one.guests.size else FEW_GUESTS).forEach { guest ->
+    Few(one.guests, FEW_GUESTS) { _, guest ->
         val met = book.known[guest.key]
-        val stayed = if (met == null || met.times < 2) "heard only once" else "heard in ${scans(met.times)}, last on ${local(met.last).format(DATE)}, ${clock(met.last)}"
+        val stayed = if (met == null || met.times < 2) "heard only once" else "heard in ${countOf(met.times, "scan")}, last on ${dayText(met.last)}, ${clockText(met.last)}"
         OpenRow(
             guest.title(hidden),
             listOfNotNull(
                 Say("new to you", strong = true).takeIf { guest.at > looked },
-                Say(listOfNotNull(clock(guest.at), if (guest.name == null || hidden) guest.kind?.label else guest.what).joinToString()),
+                Say(listOfNotNull(clockText(guest.at), if (guest.name == null || hidden) guest.kind?.label else guest.what).joinToString()),
                 Say(stayed, quiet = true),
             ),
         ) { onScan(guest.at) }
     }
-    if (!all && one.guests.size > FEW_GUESTS) SmallButton("Show all ${one.guests.size}") { all = true }
 }

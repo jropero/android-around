@@ -62,7 +62,7 @@ fun OpenWifiScreen(now: Around, onOpen: (String) -> Unit) = Page {
     val hidden by Hide.on.collectAsStateWithLifecycle()
     Title("open Wi-Fi")
     if (hidden) {
-        Body("Names are hidden now. The menu of the first page shows them again.")
+        HiddenNote()
         return@Page
     }
     Small("Anybody can join these without a password. Many then show a page with conditions or a login: that cannot be heard. Others near can read what an app does not encrypt itself.")
@@ -80,13 +80,13 @@ fun OpenWifiScreen(now: Around, onOpen: (String) -> Unit) = Page {
     if (there.isNullOrEmpty()) Small(if (there == null) "Tap a dot to see what is there. Zoom in where they are close together." else "Nothing there.", Metro.Strong)
     else Column {
         Heading(if (there.size == 1) "there" else "there: ${there.size}")
-        there.forEach { one -> NameLine(one.name, one.kind, shortDay(one), one.called.details) { onOpen(one.name) } }
+        there.forEach { one -> NameLine(one.name, one.kind, shortDayText(one.called.first), one.called.details) { onOpen(one.name) } }
     }
     Column {
         Heading("all ${book.open.size}")
         book.open.forEach { one ->
             val places = one.called.spots.count { it.open }
-            NameLine(one.name, one.kind, shortDay(one), if (places == 0) "no position" else if (places == 1) "" else "$places places") { onOpen(one.name) }
+            NameLine(one.name, one.kind, shortDayText(one.called.first), if (places == 0) "no position" else if (places == 1) "" else "$places places") { onOpen(one.name) }
         }
     }
 }
@@ -101,7 +101,7 @@ fun NamesScreen(around: Around, onMap: () -> Unit, onOpen: (String) -> Unit) {
     val hidden by Hide.on.collectAsStateWithLifecycle()
     if (hidden) return Page {
         Title("network names")
-        Body("Names are hidden now. The menu of the first page shows them again.")
+        HiddenNote()
     }
     val now = remember(around.points) { namesIn(around.points.sortedByDescending { it.level }).map { it to nameKindOf(it) }.filter { it.second != NameKind.FACTORY } }
     var order by rememberSaveable { mutableStateOf(Order.NEWEST) }
@@ -114,10 +114,10 @@ fun NamesScreen(around: Around, onMap: () -> Unit, onOpen: (String) -> Unit) {
     // The day, the letter, the country or the brand, its names, and what stands behind each: the time or the day.
     val groups = remember(chosen, order) {
         when (order) {
-            Order.LETTER -> byLetter(chosen).map { (letter, names) -> letter to names.map { it to shortDay(it) } }
-            Order.COUNTRY -> byCountry(chosen).map { (country, names) -> country to names.map { it to shortDay(it) } }
-            Order.BRAND -> byBrand(chosen).map { (brand, names) -> brand to names.map { it to shortDay(it) } }
-            Order.NEWEST -> chosen.groupBy { Kept(it.called.first, 0, 0).day }.values.map { names -> "new on ${dayText(names.first())}: ${names.size}" to names.map { it to timeText(it) } }
+            Order.LETTER -> byLetter(chosen).map { (letter, names) -> letter to names.map { it to shortDayText(it.called.first) } }
+            Order.COUNTRY -> byCountry(chosen).map { (country, names) -> country to names.map { it to shortDayText(it.called.first) } }
+            Order.BRAND -> byBrand(chosen).map { (brand, names) -> brand to names.map { it to shortDayText(it.called.first) } }
+            Order.NEWEST -> chosen.groupBy { dayAt(it.called.first) }.values.map { names -> "new on ${dayText(names.first().called.first)}: ${names.size}" to names.map { it to clockText(it.called.first) } }
         }
     }
     // The long list above it may be gone: the one that was tapped stays in sight.
@@ -175,11 +175,6 @@ private fun GroupRow(label: String, count: Int, isOpen: Boolean, onClick: () -> 
     Text(if (isOpen) "−" else "+", Modifier.width(24.dp), fontSize = 28.sp, color = Metro.Muted, textAlign = TextAlign.Center)
 }
 
-private fun dayText(one: Named) = Kept(one.called.first, 0, 0).whenText.substringBeforeLast(", ")
-/** Without the day of the week. */
-private fun shortDay(one: Named) = dayText(one).substringAfter(" ")
-private fun timeText(one: Named) = Kept(one.called.first, 0, 0).whenText.substringAfterLast(", ")
-
 /** All, or only the brands for companies or for homes. */
 @Composable
 private fun MarketRow(chosen: Market?, onChoose: (Market?) -> Unit) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(22.dp)) {
@@ -216,7 +211,7 @@ fun NamePage(name: String, now: Around, from: String, onBack: () -> Unit) {
     val best by produceState<BestScan?>(null, called?.best) {
         val at = called?.best ?: return@produceState
         value = withContext(Dispatchers.IO) {
-            val scan = Recordings.read(context, at, log = false) ?: History.read(context, at, log = false) ?: return@withContext null
+            val scan = readScan(context, at, log = false) ?: return@withContext null
             val strongest = scan.points.filter { nameIn(it) == name }.maxByOrNull { it.level }
             BestScan(
                 Around(at = scan.length, points = scan.points, recorded = true), at,
@@ -228,7 +223,7 @@ fun NamePage(name: String, now: Around, from: String, onBack: () -> Unit) {
         Crumbs(from to onBack)
         if (hidden) {
             Title("network")
-            Body("Names are hidden now. The menu of the first page shows them again.")
+            HiddenNote()
             return@Page
         }
         Title(name)
@@ -239,7 +234,7 @@ fun NamePage(name: String, now: Around, from: String, onBack: () -> Unit) {
                 Market.HOME -> Small("${called.brand} boxes are mostly found in homes.")
                 Market.UNCLEAR -> Unit
             }
-            Small("First heard on ${Kept(called.first, 0, 0).whenText}, last on ${Kept(called.last, 0, 0).whenText}, in ${if (called.scans == 1) "1 scan" else "${called.scans} scans"}.")
+            Small("First heard on ${whenText(called.first)}, last on ${whenText(called.last)}, in ${countOf(called.scans, "scan")}.")
             called.brand?.let { SearchBlock("$it Wi-Fi") }
             Heading("where")
             val about = best?.takeIf { called.spots.isEmpty() }?.let { scan -> scan.place?.let { HeardAt(scan.at, called.level, it) } }
@@ -250,8 +245,8 @@ fun NamePage(name: String, now: Around, from: String, onBack: () -> Unit) {
             else PlacesMap(spots.mapIndexed { i, one -> Mark(one.at, "${i + 1}", one.place) }, null, hidden)
             spots.forEachIndexed { i, one ->
                 Column {
-                    Body("${i + 1}: ${Kept(one.at, 0, 0).whenText}")
-                    Small("${if (one.place.about) "about " else ""}${one.place.text}, within ${one.place.accuracy} m, heard with ${one.level} dBm${if (one.open) ", without a password" else ""}")
+                    Body("${i + 1}: ${whenText(one.at)}")
+                    Small("${one.place.says}, heard with ${one.level} dBm${if (one.open) ", without a password" else ""}")
                 }
             }
             if (spots.size > 1) Small("Places at least $SAME_PLACE_METRES m apart, where it was heard best first. The same name can belong to others.")
@@ -264,7 +259,7 @@ fun NamePage(name: String, now: Around, from: String, onBack: () -> Unit) {
         var chosen by rememberSaveable { mutableStateOf<String?>(null) }
         val box = own.find { one -> one.points.any { it.bssid == chosen } } ?: own.first()
         Heading(if (own.size == 1) "its box" else "its ${own.size} boxes")
-        Small(if (live) "As heard now." else "As heard in the scan that heard it best, on ${Kept(best?.at ?: 0, 0, 0).whenText}.")
+        Small(if (live) "As heard now." else "As heard in the scan that heard it best, on ${whenText(best?.at ?: 0)}.")
         if (own.size > 1) Column {
             own.forEachIndexed { i, one -> RadioRow("${i + 1}: ${one.nearest.level} dBm, ${one.points.map { it.band }.distinct().sorted().joinToString(" and ")}", one == box) { chosen = one.id } }
         }

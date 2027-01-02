@@ -1,13 +1,10 @@
 package uk.co.ekult.around
 
 import android.content.Context
-import android.util.Log
-import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 
 /** Only pairs that were heard together in so many short scans, and on average with the same strength, in dB. */
 private const val SCANS = 10
@@ -94,17 +91,12 @@ private fun Heard.and(o: Heard) = Heard(
 
 /** Kept in a file with addresses, apart from the collection: made from the short scans, and it can be made from them again. */
 object TwinBook {
-    private val json = Json { ignoreUnknownKeys = true }
+    private val file = jsonFile<Twins>("twins")
     @Volatile private var twins: Twins? = null
     private val filling = Mutex()
 
-    private fun file(context: Context) = File(context.filesDir, "twins.json")
-
     @Synchronized
-    fun load(context: Context): Twins = twins ?: (
-        // One that cannot be read is made again.
-        file(context).takeIf { it.exists() }?.let { runCatching { json.decodeFromString<Twins>(it.readText()) }.getOrNull() } ?: Twins()
-        ).also { twins = it }
+    fun load(context: Context): Twins = twins ?: (file.read(context) ?: Twins()).also { twins = it }
 
     /** The short scans that are not in it yet. Before they are counted, so it does not rely on a page having the list already. */
     suspend fun fill(context: Context) = filling.withLock {
@@ -115,10 +107,6 @@ object TwinBook {
         if (new.isEmpty()) return@withLock
         val all = new.fold(old) { book, snap -> History.read(context, snap.at, log = false)?.let { book.with(snap.at, it.heard) } ?: book }
         twins = all
-        runCatching {
-            val temporary = File(context.filesDir, "twins.new")
-            temporary.writeText(json.encodeToString(all))
-            check(temporary.renameTo(file(context)))
-        }.onFailure { Log.w("Around", "the twins were not saved", it) }
+        file.write(context, all)
     }
 }

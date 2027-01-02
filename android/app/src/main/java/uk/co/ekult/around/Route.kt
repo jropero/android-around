@@ -16,6 +16,7 @@ data class Fix(val t: Long, val lat: Double, val lon: Double, val accuracy: Floa
 @Serializable
 data class Place(val lat: Double, val lon: Double, val accuracy: Int, val about: Boolean = false) {
     val text get() = "%.5f, %.5f".format(Locale.ROOT, lat, lon)
+    val says get() = "${if (about) "about " else ""}$text, within $accuracy m"
 }
 
 /** [levels]: as in [Heard]. Null without a good position at that time. */

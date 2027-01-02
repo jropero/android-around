@@ -1,7 +1,5 @@
 package uk.co.ekult.around
 
-import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 /** Where something new came from: a whole walk, one 10-minute scan, or the short scans of a day. */
@@ -9,8 +7,6 @@ enum class Trip { WALK, SCAN, DAY }
 
 /** [at]: the start of the walk or scan; for a day, its first new find. [fresh]: caught then for the first time ever, the rarest first. [best]: the rarest thing met, new or not. */
 class Outing(val trip: Trip, val at: Long, val fresh: List<Species>, val best: Species? = null, val metres: Int = 0, val goesOn: Boolean = false)
-
-private fun dayOf(at: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
 
 /**
  * The hunt told outing by outing, the newest first. Each type that was caught is new in exactly one of them. All walks are there, also
@@ -29,7 +25,7 @@ fun outingsOf(album: Album, walks: List<Walk>, zone: ZoneId = ZoneId.systemDefau
     }
     val walked = walks.flatMapTo(HashSet()) { it.parts }
     val ofScans = byScan.filterKeys { it !in walked }.map { (at, fresh) -> Outing(Trip.SCAN, at, fresh.rarestFirst(), fresh.maxByOrNull { it.grade }) }
-    val ofDays = first.filter { it.first.short }.groupBy { dayOf(it.first.at, zone) }.values
+    val ofDays = first.filter { it.first.short }.groupBy { dayAt(it.first.at, zone) }.values
         .map { all -> all.map { it.second }.let { fresh -> Outing(Trip.DAY, all.minOf { it.first.at }, fresh.rarestFirst(), fresh.maxByOrNull { it.grade }) } }
     return (ofWalks + ofScans + ofDays).sortedByDescending { it.at }
 }

@@ -3,6 +3,7 @@ package uk.co.ekult.around
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.core.content.edit
 
 /** The 20 colours of Windows Phone 8, in its order. */
 enum class Accent(argb: Long) {
@@ -34,7 +35,7 @@ enum class Tint(val label: String, private val onWhite: Accent, private val onBl
     private fun key(light: Boolean) = "${name.lowercase()}_${if (light) "light" else "dark"}"
 
     fun use(context: Context, accent: Accent) {
-        prefs(context).edit().putString(key(Metro.light), accent.name).apply()
+        prefs(context).edit { putString(key(Metro.light), accent.name) }
         Metro.tints += this to accent
     }
 
