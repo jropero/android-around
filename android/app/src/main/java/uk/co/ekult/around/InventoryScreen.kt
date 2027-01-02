@@ -41,6 +41,7 @@ import kotlinx.coroutines.withContext
 val Sense.color: Color get() = when (this) {
     Sense.SKY -> Accent.CYAN
     Sense.CELLS -> Accent.MAGENTA
+    Sense.MOBILE -> Accent.VIOLET
     Sense.MAGNET -> Accent.RED
     Sense.TILT, Sense.TURN -> Accent.MAUVE
     Sense.SHAKE -> Accent.ORANGE

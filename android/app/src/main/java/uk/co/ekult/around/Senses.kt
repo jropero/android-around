@@ -132,7 +132,12 @@ class Senses(private val context: Context, private val log: Lines, private val s
         fixes += fix.copy(t = 0)
     }
 
+    private val mobile = MobileWatch(context) { tell(it) }
+
+    private fun tell(now: Mobile) = log.line("n", since(SystemClock.elapsedRealtime()), *now.parts())
+
     fun start(scope: CoroutineScope) {
+        runCatching { mobile.start() }
         // One that is missing or refused must not stop the others.
         if (gps) runCatching { location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0f, onFix, Looper.getMainLooper()) }
         if (gps) runCatching { location.registerGnssStatusCallback(onSky, Handler(Looper.getMainLooper())) }
@@ -144,6 +149,8 @@ class Senses(private val context: Context, private val log: Lines, private val s
         scope.launch {
             while (isActive) {
                 log.line("x", since(SystemClock.elapsedRealtime()), *state().toTypedArray())
+                mobile.tell()
+                mobile.now?.let(::tell)
                 runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
                 delay(askEvery)
             }
@@ -158,6 +165,7 @@ class Senses(private val context: Context, private val log: Lines, private val s
         location.removeUpdates(onFix)
         location.unregisterGnssStatusCallback(onSky)
         sensors.unregisterListener(onSensor)
+        runCatching { mobile.stop() }
     }
 }
 

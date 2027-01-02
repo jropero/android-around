@@ -80,11 +80,12 @@ data class Peak(val value: Double, val step: Int, val place: Place? = null)
 
 /** What the senses of a long scan left, for the pages that look at all scans. In [cells], per step, the position of the cell in [antennas], or -1. */
 @Serializable
-data class Survey(val at: Long, val over: Boolean, val antennas: List<Antenna>, val cells: List<Int>, val powers: List<Int>, val peaks: Map<String, Peak>)
+data class Survey(val at: Long, val over: Boolean, val antennas: List<Antenna>, val cells: List<Int>, val powers: List<Int>, val peaks: Map<String, Peak>, val spots: List<ReachSpot> = emptyList())
 
 /** The short scans are only added up, as there are too many to keep each. */
 @Serializable
-data class SurveyBook(val rules: Int = 0, val shortUpTo: Long = 0, val short: List<Antenna> = emptyList(), val long: List<Survey> = emptyList()) {
+data class SurveyBook(val rules: Int = 0, val shortUpTo: Long = 0, val short: List<Antenna> = emptyList(), val long: List<Survey> = emptyList(), /** Of the short scans. */ val spots: List<ReachSpot> = emptyList()) {
+    fun allSpots() = (spots + long.flatMap { it.spots }).joinedSpots()
     fun antennas() = (short + long.flatMap { it.antennas }).joined()
 }
 
@@ -102,7 +103,14 @@ enum class Feat(val sense: Sense?, val label: String, val unit: String) {
 fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (Int) -> Place?): Survey {
     val heard = HashMap<String, ArrayList<Pair<Int, Cell>>>()
     val cells = ArrayList<Pair<String?, Int>>()
+    val reaches = ArrayList<Int?>()
     for (line in lines()) {
+        mobileOf(line)?.reach?.let { reach ->
+            val step = ((line.split('\t', limit = 3)[1].toLongOrNull() ?: return@let).coerceAtLeast(0) / STEP_MS).toInt()
+            if (step >= STEPS) return@let
+            while (reaches.size <= step) reaches += null
+            reaches[step] = maxOf(reaches[step] ?: 0, reach.ordinal)
+        }
         val cell = servingOf(line) ?: continue
         val step = ((line.split('\t', limit = 3)[1].toLongOrNull() ?: continue).coerceAtLeast(0) / STEP_MS).toInt()
         if (step >= STEPS) continue
@@ -124,7 +132,7 @@ fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (I
         val step = steps.indices.filter { steps[it] != null }.maxByOrNull { steps[it]!! } ?: return@mapNotNull null
         feat.name to Peak(steps[step]!!, step, place(step))
     }.toMap()
-    return Survey(at, over, antennas, cells.map { index[it.first] ?: -1 }, cells.map { it.second }, peaks)
+    return Survey(at, over, antennas, cells.map { index[it.first] ?: -1 }, cells.map { it.second }, peaks, spotsOf(reaches, ::place).joinedSpots())
 }
 
 /** Raise it after changing what is read: all scans are then read again. */
@@ -161,12 +169,12 @@ object Surveys {
                 save(context) { old -> old.copy(long = (old.long.filter { it.at !in new.map(Survey::at) } + new).sortedBy { it.at }) }
             }
             short.chunked(40).forEach { some ->
-                val new = some.flatMap { one ->
+                val new = some.mapNotNull { one ->
                     left.value--
-                    val text = History.logText(context, one.at) ?: return@flatMap emptyList()
-                    surveyOf(one.at, true, { text.lineSequence() }, placesOf(context, one.at)).antennas
+                    val text = History.logText(context, one.at) ?: return@mapNotNull null
+                    surveyOf(one.at, true, { text.lineSequence() }, placesOf(context, one.at))
                 }
-                save(context) { old -> old.copy(shortUpTo = some.last().at, short = (old.short + new).joined()) }
+                save(context) { old -> old.copy(shortUpTo = some.last().at, short = (old.short + new.flatMap { it.antennas }).joined(), spots = (old.spots + new.flatMap { it.spots }).joinedSpots()) }
             }
         } finally {
             left.value = 0

@@ -4,10 +4,14 @@ import android.annotation.SuppressLint
 import android.telephony.CellInfo
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -18,9 +22,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +51,7 @@ fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = LocalView.current
+    var mobile by remember { mutableStateOf<Mobile?>(null) }
     var looks by remember { mutableStateOf(Glimpses()) }
     val book by Surveys.book.collectAsStateWithLifecycle()
     val known = remember(book) { book.antennas() }
@@ -52,13 +59,20 @@ fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
         val phone = context.getSystemService(TelephonyManager::class.java)
         val onCells = object : TelephonyManager.CellInfoCallback() {
             override fun onCellInfo(cells: MutableList<CellInfo>) {
-                looks = looks.with(lookOf(System.currentTimeMillis(), cells.map { "c\t0\t$it" }))
+                looks = looks.with(lookOf(System.currentTimeMillis(), cells.map { "c\t0\t$it" } + listOfNotNull(mobile?.let { "n\t0\t" + it.parts().joinToString("\t") { part -> part?.toString().orEmpty() } })))
             }
         }
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
-                delay(Glimpses.EVERY_MS)
+            val watch = MobileWatch(context) { mobile = it }
+            try {
+                runCatching { watch.start() }
+                while (true) {
+                    watch.tell()
+                    runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
+                    delay(Glimpses.EVERY_MS)
+                }
+            } finally {
+                runCatching { watch.stop() }
             }
         }
     }
@@ -93,6 +107,20 @@ fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
             Ruler(it.toDouble(), CLEANNESS)
             Small("$it dB above the noise of all the others. A strong signal can still be unclear, where many antennas are heard.")
         }
+    }
+
+    Heading("4G or 5G")
+    mobile.let { now ->
+        Text(now?.let { it.reach?.says ?: "Neither 4G nor 5G" } ?: "Not told yet", fontSize = 24.sp, lineHeight = 30.sp, color = if (now?.reach == null) Metro.Muted else reachColor(now.reach!!))
+        if (now?.reach == Reach.POSSIBLE) Small("Your phone shows the 5G sign, but that only means that this antenna can add it.")
+        now?.power?.let { Ruler(it.toDouble(), STRENGTHS); Small("5G arrives with $it dBm.") }
+        Channels(now?.joined.orEmpty())
+        Small(
+            if (now?.flows == true) "${now.megahertz} MHz together: the channels your phone has joined. Wider is faster."
+            else "At rest: no mobile data flows. Load something without Wi-Fi, to see channels join.",
+        )
+        Together(looks)
+        Small("How wide they were together, since you opened this.")
     }
 
     Heading("since you opened this")
@@ -179,4 +207,42 @@ private fun NeighbourLine(cell: Cell, met: KnownCell?) = Column(Modifier.fillMax
         drawRect(Metro.Bar)
         drawRect(if (cell.serving) Metro.Strong else Accent.MAGENTA.color, size = Size(size.width * (((cell.power ?: -140) + 140) / 80f).coerceIn(0.01f, 1f), size.height))
     }
+}
+
+fun reachColor(reach: Reach) = when (reach) {
+    Reach.NONE -> Accent.STEEL
+    Reach.POSSIBLE -> Accent.CYAN
+    Reach.HEARD -> Accent.YELLOW
+    Reach.USED -> Accent.LIME
+}.color
+
+/** What the usual picture has room for, in MHz: three channels of 4G. */
+private const val ROOM = 60
+
+/** One next to the other, each as wide as it is. Always as high, as they come and go every second. */
+@Composable
+private fun Channels(widths: List<Int>) = Row(Modifier.fillMaxWidth().height(44.dp).background(Metro.Bar), Arrangement.spacedBy(3.dp)) {
+    val room = maxOf(ROOM * 1000, widths.sum())
+    widths.forEach { width ->
+        Box(Modifier.weight(width.toFloat()).fillMaxHeight().background(if (isWide(width)) Accent.LIME.color else Accent.VIOLET.color), Alignment.Center) {
+            Text("${width / 1000}", fontSize = 18.sp, color = if (isWide(width)) Color.Black else Color.White, maxLines = 1)
+        }
+    }
+    if (room > widths.sum()) Spacer(Modifier.weight((room - widths.sum()).toFloat()))
+}
+
+/** How much was joined, in the colour of what there was of 5G. */
+@Composable
+private fun Together(looks: Glimpses) {
+    val most = maxOf(ROOM, looks.all.maxOfOrNull { it.mobile?.megahertz ?: 0 } ?: 0)
+    Canvas(Modifier.fillMaxWidth().height(70.dp).semantics { contentDescription = "Width of the channels since the page was opened" }) {
+        drawRect(Metro.Bar)
+        val step = size.width / looks.all.size.coerceAtLeast(60)
+        looks.all.forEachIndexed { i, look ->
+            val mobile = look.mobile ?: return@forEachIndexed
+            val part = (mobile.megahertz.toFloat() / most).coerceIn(0.03f, 1f)
+            drawRect(mobile.reach?.let(::reachColor) ?: Metro.Faint, Offset(size.width - (looks.all.size - i) * step, size.height * (1 - part)), Size((step - 1.dp.toPx()).coerceAtLeast(1f), size.height * part))
+        }
+    }
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) { Reach.entries.forEach { Legend(reachColor(it), it.label) } }
 }

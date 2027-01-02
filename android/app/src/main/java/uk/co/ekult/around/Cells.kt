@@ -35,12 +35,12 @@ fun metOf(cell: Cell, all: List<Antenna>): KnownCell? {
 }
 
 /** One look at the network: who serves, and who else is heard, the strongest first. */
-class Glimpse(val time: Long, val serving: Cell?, val others: List<Cell>)
+class Glimpse(val time: Long, val serving: Cell?, val others: List<Cell>, val mobile: Mobile? = null)
 
 fun lookOf(time: Long, lines: List<String>): Glimpse {
     val cells = lines.mapNotNull(::cellOf)
     val serving = cells.firstOrNull { it.serving && it.id.isNotEmpty() }
-    return Glimpse(time, serving, cells.filter { !it.serving && it.power != null && it.code != serving?.code }.distinctBy { it.code }.sortedByDescending { it.power })
+    return Glimpse(time, serving, cells.filter { !it.serving && it.power != null && it.code != serving?.code }.distinctBy { it.code }.sortedByDescending { it.power }, lines.firstNotNullOfOrNull(::mobileOf))
 }
 
 /** When the phone was passed on, from one cell to another: their positions in [Glimpses.ids]. */

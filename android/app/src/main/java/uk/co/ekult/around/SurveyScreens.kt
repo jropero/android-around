@@ -74,6 +74,21 @@ fun AntennasScreen(hidden: Boolean, onNow: () -> Unit) = Page {
     Bars(all.groupBy { it.air() }.map { (air, same) -> same.sumOf { it.times }.let { Part(air, it, it * 100.0 / total) } }.sortedByDescending { it.percent })
     Small("How often your phone was on each. Low ones reach far and through walls, high ones carry more but not as far.")
 
+    Heading("4G or 5G")
+    val spots = remember(book) { book.allSpots() }
+    if (spots.isEmpty()) Small("Nothing yet: it is recorded since 2 January 2027.")
+    else {
+        val sum = spots.sumOf { it.times }
+        val levels = Reach.entries.filter { reach -> spots.any { it.reach == reach.ordinal } }
+        Bars(levels.map { reach -> spots.filter { it.reach == reach.ordinal }.sumOf { it.times }.let { Part(reach.label, it, it * 100.0 / sum) } })
+        Small("What your phone really had, in each minute of a long scan and in each short one. 5G is mostly added only while much data flows.")
+        var level by rememberSaveable { mutableStateOf<Int?>(null) }
+        val reach = levels.find { it.ordinal == level } ?: levels.last()
+        Chips(levels, levels.indexOf(reach), { it.label }) { level = it.ordinal }
+        val dots = remember(spots, reach) { spots.filter { it.reach == reach.ordinal }.mapIndexedNotNull { i, one -> one.place?.let { Mark(i.toLong(), "${one.times}", it) } } }
+        key(reach) { PlacesMap(dots, null, hidden, "Where it was so, and how often.") }
+    }
+
     Heading("where you heard them best")
     var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
     val marks = remember(all) { all.mapIndexedNotNull { i, one -> one.place?.let { Mark(i.toLong(), "${i + 1}", it) } } }

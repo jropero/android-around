@@ -42,6 +42,7 @@ import kotlinx.coroutines.withContext
 private val Sense.usual get() = when (this) {
     Sense.SKY -> 40.0
     Sense.CELLS -> 80.0
+    Sense.MOBILE -> 60.0
     Sense.OWN -> 70.0
     Sense.MAGNET, Sense.PHONE -> 100.0
     Sense.SHAKE -> 5.0
@@ -91,7 +92,7 @@ fun LiveScreen(hidden: Boolean, onPage: (String) -> Unit) = Page {
 }
 
 private val ORDER = listOf(
-    Sense.TILT, Sense.SHAKE, Sense.TURN, Sense.MAGNET, Sense.LIGHT, Sense.SKY, Sense.PLACE, Sense.CELLS,
+    Sense.TILT, Sense.SHAKE, Sense.TURN, Sense.MAGNET, Sense.LIGHT, Sense.SKY, Sense.PLACE, Sense.CELLS, Sense.MOBILE,
     Sense.BLUETOOTH, Sense.WIFI, Sense.LOAD, Sense.OWN, Sense.PHONE,
 )
 
@@ -139,7 +140,7 @@ private fun LiveBlock(one: Live, open: Boolean, hidden: Boolean, onPage: (String
     if (open) Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp)) {
         TRY[sense]?.let { Small(it, Metro.Strong) }
         if (sense == Sense.SKY) SmallButton("Open the sky, which turns with you") { onPage(Pages.SATELLITES) }
-        if (sense == Sense.CELLS) SmallButton("Open the antennas of now") { onPage(Pages.ANTENNA_NOW) }
+        if (sense == Sense.CELLS || sense == Sense.MOBILE) SmallButton("Open the antennas of now") { onPage(Pages.ANTENNA_NOW) }
         if (sense == Sense.BLUETOOTH) SmallButton("See who calls, and what for") { onPage(Pages.TALK) }
         Small(sense.about, Metro.Ink)
         one.line?.takeIf { !hidden }?.let { line ->

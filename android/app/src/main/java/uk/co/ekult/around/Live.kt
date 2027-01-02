@@ -49,7 +49,7 @@ class Live(val trace: Trace, val steps: List<Double?>, val value: Double?, val d
 
 /** So long a value counts until the next one, in steps: some are asked only every 2 s. */
 private fun heldFor(sense: Sense) = when (sense) {
-    Sense.CELLS -> 15
+    Sense.CELLS, Sense.MOBILE -> 15
     Sense.BLUETOOTH, Sense.WIFI, Sense.LOAD -> 1
     else -> 5
 }
@@ -82,6 +82,7 @@ private fun detailOf(sense: Sense, line: String): String {
         Sense.PLACE -> p.getOrNull(4)?.toDoubleOrNull()?.let { "exact to ${it.roundToInt()} m" }.orEmpty()
         Sense.SKY -> skyOf(line).let { sky -> "${sky.size} in the sky, ${sky.count { it.strength > 0 }} heard" }
         Sense.CELLS -> servingOf(line)?.let { cell -> listOfNotNull(cell.operator.ifEmpty { null }, if (cell.modern) "5G" else cell.channel?.let(::megahertzOf)?.let { "$it MHz" }).joinToString(", ") }.orEmpty()
+        Sense.MOBILE -> mobileOf(line)?.reach?.label.orEmpty()
         Sense.WIFI -> "different ones in this minute"
         Sense.LOAD -> "of them tell how busy they are"
         Sense.OWN -> ownLinkOfLine(line)?.band.orEmpty()

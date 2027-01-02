@@ -28,20 +28,21 @@ class Trace(
 data class Satellite(val system: String, val strength: Double, val height: Double, val direction: Double, val used: Boolean, /** Its number in its system. */ val number: Int = 0)
 
 /** Everything a [RawLog] records, by the letter of its lines. [use]: where the app shows it, or null if no page does yet. */
-enum class Sense(val letter: Char, val label: String, val about: String, val use: String?, val measure: String = "", val unit: String = "", val floor: Double = 0.0, val late: Boolean = false) {
+enum class Sense(val letter: Char, val label: String, val about: String, val use: String?, val measure: String = "", val unit: String = "", val floor: Double = 0.0, /** The day since when it is recorded, if not always. */ val since: String? = null) {
     BLUETOOTH('b', "Bluetooth", "Every message of every device: who sent it, what it says, and how strong it arrived.", "Nearly all pages.", "messages"),
     WIFI('w', "Wi-Fi networks", "The list of access points, asked for about every 35 s, with all they say about themselves.", "The page \"networks\", and the hunt.", "access points"),
     LOAD('l', "how busy Wi-Fi is", "Many access points tell how many devices are connected and how full their channel is.", "The page \"networks\".", "access points"),
-    OWN('o', "your own Wi-Fi", "The access point your phone was connected to, and how strong it was.", "Squares in the radar. Its strength over time is not shown.", "strength", "dBm", -100.0, late = true),
+    OWN('o', "your own Wi-Fi", "The access point your phone was connected to, and how strong it was.", "Squares in the radar. Its strength over time is not shown.", "strength", "dBm", -100.0, since = "1 January 2027"),
     PLACE('g', "position", "GPS, every second: where you were, how exact, how high and how fast.", "Your way, walks and maps. Height is not shown.", "speed", "km/h"),
     SKY('s', "satellites", "Each navigation satellite in the sky: its system, strength and direction. Under a roof most get weak or disappear, so this may tell inside from outside. At the start of a scan none is used yet, also outside.", null, "satellites"),
     CELLS('c', "mobile network", "The antenna that serves your phone, and its neighbours. Several cells can be on one mast. Where the mast stands is not said.", null, "strength of the serving cell", "dBm", -140.0),
+    MOBILE('n', "4G or 5G", "What your phone really uses. The sign at its top says 5G also where 5G is only possible. Several channels can be joined to be faster, mostly only while data flows.", "The pages of the antennas.", "channels together", "MHz", since = "2 January 2027"),
     MAGNET('m', "magnetic field", "The Earth alone gives 25 to 65 µT. More, or quick changes, come from iron, magnets or electric motors close by: also from a bag or a phone case. What it was cannot be known.", null, "strongest field", "µT"),
     TILT('r', "how the phone is held", "Which way the phone points and leans, every second.", null),
-    SHAKE('a', "movement", "Acceleration, 5 times a second. Walking is a regular beat of almost 2 steps a second; a still phone shows only gravity.", "Walk mode feels with it whether you move. No page shows it.", "shaking", "m/s²", late = true),
-    TURN('y', "turning", "How fast the phone turns, 5 times a second. It tells more about your hand or pocket than about what is around.", null, "turning", "° per second", late = true),
-    LIGHT('i', "light", "What falls on the front of the phone, written when it changes. A lit room has about 50 to 500 lux, daylight outside thousands. Dark can be the night or your pocket.", null, "light", "lux", late = true),
-    PHONE('x', "the phone itself", "Every 10 s: screen, battery, charging, and which connections are on. It helps to understand gaps in the rest.", null, "battery", "%", late = true);
+    SHAKE('a', "movement", "Acceleration, 5 times a second. Walking is a regular beat of almost 2 steps a second; a still phone shows only gravity.", "Walk mode feels with it whether you move. No page shows it.", "shaking", "m/s²", since = "1 January 2027"),
+    TURN('y', "turning", "How fast the phone turns, 5 times a second. It tells more about your hand or pocket than about what is around.", null, "turning", "° per second", since = "1 January 2027"),
+    LIGHT('i', "light", "What falls on the front of the phone, written when it changes. A lit room has about 50 to 500 lux, daylight outside thousands. Dark can be the night or your pocket.", null, "light", "lux", since = "1 January 2027"),
+    PHONE('x', "the phone itself", "Every 10 s: screen, battery, charging, and which connections are on. It helps to understand gaps in the rest.", null, "battery", "%", since = "1 January 2027");
 
     companion object {
         val of = entries.associateBy { it.letter }
@@ -87,6 +88,7 @@ fun tracesOf(lines: Sequence<String>, stepMs: Long = STEP_MS, slots: Int = STEPS
     var without = 0
     val operators = LinkedHashSet<String>()
     val turned = IntArray(3)
+    val reaches = IntArray(Reach.entries.size)
     val states = ArrayList<PhoneState>()
     val bands = LinkedHashSet<String>()
     var resting = false
@@ -121,6 +123,7 @@ fun tracesOf(lines: Sequence<String>, stepMs: Long = STEP_MS, slots: Int = STEPS
                 add(used.size.toDouble())
             }
             Sense.CELLS -> servingOf(line)?.let { cell -> saw(cell.id); operators += cell.operator; cell.power?.let { add(it.toDouble()) } }
+            Sense.MOBILE -> mobileOf(line)?.let { mobile -> mobile.reach?.let { reaches[it.ordinal]++ }; add(mobile.megahertz.toDouble()); saw(mobile.widths.toString()) }
             Sense.MAGNET -> numbers(p, 3)?.let { (x, y, z) -> add(sqrt(x * x + y * y + z * z)) }
             Sense.TILT -> numbers(p, 2)?.let { (x, y) ->
                 // How much of the way out of the screen points up.
@@ -141,7 +144,7 @@ fun tracesOf(lines: Sequence<String>, stepMs: Long = STEP_MS, slots: Int = STEPS
             when (sense) {
                 Sense.BLUETOOTH -> these.size.toDouble()
                 Sense.WIFI, Sense.LOAD -> these.distinct().size.toDouble()
-                Sense.SKY, Sense.MAGNET, Sense.LIGHT -> these.max()
+                Sense.SKY, Sense.MAGNET, Sense.LIGHT, Sense.MOBILE -> these.max()
                 Sense.SHAKE -> these.average().let { mean -> sqrt(these.sumOf { (it - mean) * (it - mean) } / these.size) }
                 else -> median(these)
             }
@@ -159,7 +162,7 @@ fun tracesOf(lines: Sequence<String>, stepMs: Long = STEP_MS, slots: Int = STEPS
         val different = seen[sense]?.size ?: 0
         val says = when {
             count == 0 && sense == Sense.PLACE && resting -> "No GPS: the phone was resting, and the last place was written again."
-            count == 0 -> "Nothing in this scan." + if (sense.late) " It is recorded since 1 January 2027." else ""
+            count == 0 -> "Nothing in this scan." + (sense.since?.let { " It is recorded since $it." } ?: "")
             else -> when (sense) {
                 Sense.BLUETOOTH -> "${countText(count)} messages from ${countText(different)} addresses."
                 Sense.WIFI -> "${countText(different)} access points, in ${countOf(told.size, "list")}."
@@ -171,6 +174,8 @@ fun tracesOf(lines: Sequence<String>, stepMs: Long = STEP_MS, slots: Int = STEPS
                     "Up to ${told.max().roundToInt()} used at once, of ${systems.sorted().joinToString()}." + if (without == 0) "" else " None in ${share(without, skies)} % of the time."
                 Sense.CELLS -> if (different == 0) "Only neighbours: no antenna served the phone." else
                     "${countOf(different, "cell")} served your phone" + (operators.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.joinToString(prefix = ", of ") ?: "") + "."
+                Sense.MOBILE -> (Reach.entries.lastOrNull { reaches[it.ordinal] > 0 }?.let { "At best: ${it.label}." } ?: "Neither 4G nor 5G.") +
+                    if (told.isEmpty() || told.max() == 0.0) "" else " Up to ${told.max().roundToInt()} MHz together."
                 Sense.MAGNET -> if (told.isEmpty()) "Not readable." else "Mostly ${amountOf(median(told)!!)} µT, at most ${amountOf(told.max())}."
                 Sense.TILT -> turned.sum().let { all -> "Flat with the screen up ${share(turned[0], all)} % of the time, screen down ${share(turned[1], all)} %, leaning or upright ${share(turned[2], all)} %." }
                 Sense.SHAKE -> "The phone was moved in ${share(told.count { it > SHAKEN }, told.size)} % of the time."

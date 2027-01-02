@@ -22,6 +22,7 @@ interface Lines {
  *     l  time  bssid  hex                            how busy an access point is (devices, channel)
  *     o  time  bssid  ssid  dBm  frequency  protection  the access point this phone is connected to
  *     c  time  a mobile network cell, as Android describes it
+ *     n  time  network  sign of 5G  dBm of 5G  dB above noise of 5G  widths of the channels, kHz  data flowed lately   mobile data: at each change, and every 10 s ([Mobile])
  *     x  time  screen  battery  charging  network  location  bluetooth  wifi   the state of the phone (1 or 0, %)
  *     g  time  latitude  longitude  accuracy  altitude  speed  bearing
  *     p  time  latitude  longitude  accuracy        instead of g: the phone rests since this position (no GPS used)
