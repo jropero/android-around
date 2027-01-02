@@ -44,8 +44,8 @@ private val LEGAL = Regex(",? (Inc|Ltd|LLC|GmbH|AG|SA|S\\.A|B\\.V|BV|AB|Co|Corp|
 
 fun radarNameOf(sight: Sight, type: Species? = null): String {
     if (sight.meaning.airTag) return "AirTag"
-    // What it is says more than how it calls itself.
-    if (type != null) return cut(type.name, 20)
+    // What it is says more than how it calls itself; the brand is enough if it is not rare.
+    if (type != null) return cut(if (type.grade >= Grade.RARE) type.name else labelOf(type).brand ?: type.name, 20)
     val title = sight.meaning.title
     return cut(
         sight.name?.trim()?.let { name -> name.replace(TECHNICAL, "").ifBlank { name } }
@@ -54,4 +54,4 @@ fun radarNameOf(sight: Sight, type: Species? = null): String {
     )
 }
 
-internal fun cut(text: String, longest: Int = LONGEST) = if (text.length <= longest) text else text.take(longest - 1).trimEnd(' ', ',', '-', '_', '(') + "…"
+internal fun cut(text: String, longest: Int = LONGEST) = if (text.length <= longest) text else text.take(longest - 1).trimEnd(' ', '.', ',', '-', '_', '(') + "…"

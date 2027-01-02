@@ -106,6 +106,7 @@ class SpreadTest {
         assertEquals("WH-TEST", radarNameOf(sight("LE_WH-TEST")))
         assertEquals("Testo Q1", radarNameOf(sight("[TV] Testo Q1")))
         assertEquals("Wilo pump", radarNameOf(sight("Wilo-Test 40"), speciesOf("wilo")))
+        assertEquals("Philips Hue", radarNameOf(sight("Test lamp"), speciesOf("hue")))
         assertEquals("LE", radarNameOf(sight("LE")))
         assertEquals("A very long n…", radarNameOf(sight("A very long name of a lamp")))
     }

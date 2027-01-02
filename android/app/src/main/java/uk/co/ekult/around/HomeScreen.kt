@@ -200,7 +200,10 @@ fun HomeScreen() {
             page == MOMENT -> MomentScreen(
                 whole, around, chosen, step,
                 at = if (lastKey != null) recent?.clock(Film.restAt(step)) else null,
-            ) { Found(around, open) }
+            ) {
+                if (around.sights.isNotEmpty()) OpenRow("radar", listOf(Say("${around.sights.size} devices at this moment"))) { open(RADAR) }
+                Found(around, open)
+            }
             page == RADAR -> RadarScreen(around, { open("router $it") }) { open("device $it") }
             page == WIFI -> WifiScreen(around) { open("router $it") }
             // The same page, with the most used first: from the report.
