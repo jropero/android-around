@@ -20,6 +20,8 @@ class Trace(
     val shares: List<Pair<String, Int>> = emptyList(),
     /** The sky when most satellites were used. */
     val sky: List<Satellite> = emptyList(),
+    /** How many different devices, access points or cells. */
+    val different: Int = 0,
 )
 
 /** [height]: 0 at the horizon, 90 above the head; [direction]: from north, clockwise; [strength]: 0 if it was not heard. */
@@ -27,12 +29,12 @@ data class Satellite(val system: String, val strength: Double, val height: Doubl
 
 /** Everything a [RawLog] records, by the letter of its lines. [use]: where the app shows it, or null if no page does yet. */
 enum class Sense(val letter: Char, val label: String, val about: String, val use: String?, val measure: String = "", val unit: String = "", val floor: Double = 0.0, val late: Boolean = false) {
-    BLUETOOTH('b', "Bluetooth", "Every message of every device: who sent it, what it says, and how strong it arrived.", "Nearly all pages.", "messages in 10 s"),
-    WIFI('w', "Wi-Fi networks", "The list of access points, asked for about every 35 s, with all they say about themselves.", "The page \"networks\", and the hunt.", "access points in a list"),
-    LOAD('l', "how busy Wi-Fi is", "Many access points tell how many devices are connected and how full their channel is.", "The page \"networks\".", "access points that told it"),
+    BLUETOOTH('b', "Bluetooth", "Every message of every device: who sent it, what it says, and how strong it arrived.", "Nearly all pages.", "messages"),
+    WIFI('w', "Wi-Fi networks", "The list of access points, asked for about every 35 s, with all they say about themselves.", "The page \"networks\", and the hunt.", "access points"),
+    LOAD('l', "how busy Wi-Fi is", "Many access points tell how many devices are connected and how full their channel is.", "The page \"networks\".", "access points"),
     OWN('o', "your own Wi-Fi", "The access point your phone was connected to, and how strong it was.", "Squares in the radar. Its strength over time is not shown.", "strength", "dBm", -100.0, late = true),
     PLACE('g', "position", "GPS, every second: where you were, how exact, how high and how fast.", "Your way, walks and maps. Height is not shown.", "speed", "km/h"),
-    SKY('s', "satellites", "Each navigation satellite in the sky: its system, strength and direction. Under a roof most get weak or disappear, so this may tell inside from outside. At the start of a scan none is used yet, also outside.", null, "satellites used for the position"),
+    SKY('s', "satellites", "Each navigation satellite in the sky: its system, strength and direction. Under a roof most get weak or disappear, so this may tell inside from outside. At the start of a scan none is used yet, also outside.", null, "satellites"),
     CELLS('c', "mobile network", "The antenna that serves your phone, and its neighbours. Several cells can be on one mast. Where the mast stands is not said.", null, "strength of the serving cell", "dBm", -140.0),
     MAGNET('m', "magnetic field", "The Earth alone gives 25 to 65 µT. More, or quick changes, come from iron, magnets or electric motors close by: also from a bag or a phone case. What it was cannot be known.", null, "strongest field", "µT"),
     TILT('r', "how the phone is held", "Which way the phone points and leans, every second.", null),
@@ -46,12 +48,16 @@ enum class Sense(val letter: Char, val label: String, val about: String, val use
     }
 }
 
+/** From an s line of a raw log. */
+fun skyOf(line: String): List<Satellite> = line.split('\t').drop(2).map { it.split(':') }.filter { it.size >= 6 }
+    .map { Satellite(SYSTEMS[it[0]] ?: "other", it[2].toDoubleOrNull() ?: 0.0, it[3].toDoubleOrNull() ?: 0.0, it[4].toDoubleOrNull() ?: 0.0, it[5] == "1") }
+
 private fun median(all: List<Double>): Double? = all.sorted().getOrNull(all.size / 2)
-private fun text(value: Double) = if (abs(value) < 10 && value != 0.0) "%.1f".format(Locale.UK, value) else countText(value.roundToInt())
+fun amountOf(value: Double) = if (abs(value) < 10 && value != 0.0) "%.1f".format(Locale.UK, value).removeSuffix(".0") else countText(value.roundToInt())
 
 /** What one bar of the graph is. */
 fun Trace.stepText(step: Int): String =
-    "${span(step * STEP_MS)}: ${text(steps[step] ?: 0.0)} ${sense.unit.ifEmpty { sense.measure }}"
+    "${span(step * STEP_MS)}: ${amountOf(steps[step] ?: 0.0)} ${sense.unit.ifEmpty { sense.measure }}"
 
 private val SYSTEMS = mapOf("1" to "GPS", "3" to "GLONASS", "4" to "QZSS", "5" to "BeiDou", "6" to "Galileo", "7" to "NavIC")
 private const val RAW_LINES = 3
@@ -66,7 +72,7 @@ private fun numbers(p: List<String>, count: Int): List<Double>? =
 private fun share(part: Int, all: Int) = if (all == 0) 0 else (100.0 * part / all).roundToInt()
 
 /** Reads a whole raw log once. Every [Sense] is in the answer, also those that left nothing. */
-fun tracesOf(lines: Sequence<String>): List<Trace> {
+fun tracesOf(lines: Sequence<String>, stepMs: Long = STEP_MS, slots: Int = STEPS, /** With empty steps until the end. */ full: Boolean = false): List<Trace> {
     val counts = HashMap<Sense, Int>()
     val raw = HashMap<Sense, ArrayList<String>>()
     val values = HashMap<Sense, HashMap<Int, ArrayList<Double>>>()
@@ -82,7 +88,7 @@ fun tracesOf(lines: Sequence<String>): List<Trace> {
     val states = ArrayList<PhoneState>()
     val bands = LinkedHashSet<String>()
     var resting = false
-    var last = 0
+    var last = if (full) slots - 1 else 0
 
     for (line in lines) {
         if (line.length < 2 || line[1] != '\t') continue
@@ -90,7 +96,7 @@ fun tracesOf(lines: Sequence<String>): List<Trace> {
         val sense = Sense.of[line[0]] ?: continue
         val p = line.split('\t')
         // A cell can have been measured a little before the scan began.
-        val step = ((p[1].toLongOrNull() ?: continue).coerceAtLeast(0) / STEP_MS).toInt().takeIf { it < STEPS } ?: continue
+        val step = ((p[1].toLongOrNull() ?: continue).coerceAtLeast(0) / stepMs).toInt().takeIf { it < slots } ?: continue
         counts[sense] = (counts[sense] ?: 0) + 1
         last = maxOf(last, step)
         raw.getOrPut(sense) { ArrayList() }.let { if (it.size < RAW_LINES) it += line }
@@ -99,13 +105,12 @@ fun tracesOf(lines: Sequence<String>): List<Trace> {
         when (sense) {
             Sense.BLUETOOTH -> { add(1.0); if (p.size > 2) saw(p[2]) }
             // All points of a list have times of their own, so a step counts each of them once.
-            Sense.WIFI -> if (p.size > 2) { saw(p[2]); add(p[2].toDoubleOrNull() ?: continue) }
+            Sense.WIFI -> if (p.size > 2) { saw(p[2]); add(p[2].hashCode().toDouble()) }
             Sense.LOAD -> if (p.size > 2) { saw(p[2]); add(p[2].hashCode().toDouble()) }
             Sense.OWN -> ownLinkOfLine(line)?.let { add(it.level.toDouble()); saw(it.bssid); bands += it.band }
             Sense.PLACE -> numbers(p, 5)?.let { (_, _, exact, height, speed) -> add(speed * 3.6); accuracy += exact; heights += height }
             Sense.SKY -> {
-                val sky = p.drop(2).map { it.split(':') }.filter { it.size >= 6 }
-                    .map { Satellite(SYSTEMS[it[0]] ?: "other", it[2].toDoubleOrNull() ?: 0.0, it[3].toDoubleOrNull() ?: 0.0, it[4].toDoubleOrNull() ?: 0.0, it[5] == "1") }
+                val sky = skyOf(line)
                 val used = sky.filter { it.used }
                 used.mapTo(systems) { it.system }
                 if (best.isEmpty() || used.size > best.count { it.used }) best = sky
@@ -159,16 +164,16 @@ fun tracesOf(lines: Sequence<String>): List<Trace> {
                 Sense.LOAD -> "${countOf(different, "access point")} told it, ${countText(count)} times."
                 Sense.OWN -> "Connected to ${countOf(different, "access point")}, on ${bands.joinToString(" and ")}."
                 Sense.PLACE -> "${countOf(count, "position")}, mostly exact to ${median(accuracy)?.roundToInt()} m." +
-                    if (told.isEmpty()) "" else " Mostly ${text(median(told)!!)} km/h, at most ${text(told.max())}."
+                    if (told.isEmpty()) "" else " Mostly ${amountOf(median(told)!!)} km/h, at most ${amountOf(told.max())}."
                 Sense.SKY -> if (without == skies) "None could be used: usually that means under a roof." else
                     "Up to ${told.max().roundToInt()} used at once, of ${systems.sorted().joinToString()}." + if (without == 0) "" else " None in ${share(without, skies)} % of the time."
                 Sense.CELLS -> if (different == 0) "Only neighbours: no antenna served the phone." else
                     "${countOf(different, "cell")} served your phone" + (operators.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.joinToString(prefix = ", of ") ?: "") + "."
-                Sense.MAGNET -> if (told.isEmpty()) "Not readable." else "Mostly ${text(median(told)!!)} µT, at most ${text(told.max())}."
+                Sense.MAGNET -> if (told.isEmpty()) "Not readable." else "Mostly ${amountOf(median(told)!!)} µT, at most ${amountOf(told.max())}."
                 Sense.TILT -> turned.sum().let { all -> "Flat with the screen up ${share(turned[0], all)} % of the time, screen down ${share(turned[1], all)} %, leaning or upright ${share(turned[2], all)} %." }
                 Sense.SHAKE -> "The phone was moved in ${share(told.count { it > SHAKEN }, told.size)} % of the time."
-                Sense.TURN -> if (told.isEmpty()) "Not readable." else "Mostly ${text(median(told)!!)}° per second, at most ${text(told.max())}."
-                Sense.LIGHT -> if (told.isEmpty()) "Not readable." else "Dark in ${share(told.count { it < DARK }, told.size)} % of the time, at most ${text(values.getValue(sense).values.maxOf { it.max() })} lux."
+                Sense.TURN -> if (told.isEmpty()) "Not readable." else "Mostly ${amountOf(median(told)!!)}° per second, at most ${amountOf(told.max())}."
+                Sense.LIGHT -> if (told.isEmpty()) "Not readable." else "Dark in ${share(told.count { it < DARK }, told.size)} % of the time, at most ${amountOf(values.getValue(sense).values.maxOf { it.max() })} lux."
                 Sense.PHONE -> if (states.isEmpty()) "Not readable." else listOf(
                     "Screen on in ${share(states.count { it.screen }, states.size)} % of the time",
                     "battery ${states.first().battery} % to ${states.last().battery} %" + if (states.any { it.charging }) ", charging" else "",
@@ -177,7 +182,7 @@ fun tracesOf(lines: Sequence<String>): List<Trace> {
             }
         }
         val shares = if (sense == Sense.TILT && turned.sum() > 0) TURNED.mapIndexed { i, name -> name to share(turned[i], turned.sum()) } else emptyList()
-        Trace(sense, count, says, steps, raw[sense].orEmpty(), shares, if (sense == Sense.SKY) best else emptyList())
+        Trace(sense, count, says, steps, raw[sense].orEmpty(), shares, if (sense == Sense.SKY) best else emptyList(), different)
     }
 }
 

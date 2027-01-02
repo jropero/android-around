@@ -29,6 +29,9 @@ import kotlinx.coroutines.launch
 
 private const val CELLS_EVERY_MS = 10_000L
 private const val SKY_EVERY_MS = 10_000L
+/** A little less than the second in which the satellites come. */
+private const val QUICK_SKY_MS = 900L
+private const val QUICK_ASK_MS = 2_000L
 private const val SENSOR_US = 1_000_000
 private const val FAST_US = 200_000
 private val EVERY_MS = mapOf(
@@ -41,11 +44,13 @@ private val EVERY_MS = mapOf(
  * acceleration and turn, light, and the state of the phone (screen, battery, network, location, Bluetooth, Wi-Fi).
  */
 @SuppressLint("MissingPermission") // checked before the first page
-class Senses(private val context: Context, private val log: RawLog, private val start: Long, private val gps: Boolean = true, private val motion: Motion? = null) {
+class Senses(private val context: Context, private val log: Lines, private val start: Long, private val gps: Boolean = true, private val motion: Motion? = null, /** For the live page: what is asked every 10 s in a scan, more often. */ quick: Boolean = false) {
     private val location = context.getSystemService(LocationManager::class.java)
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val phone = context.getSystemService(TelephonyManager::class.java)
     private var skyAt = 0L
+    private val skyEvery = if (quick) QUICK_SKY_MS else SKY_EVERY_MS
+    private val askEvery = if (quick) QUICK_ASK_MS else CELLS_EVERY_MS
 
     /** The way, for the pages; the log has every position. */
     val fixes = ArrayList<Fix>()
@@ -63,7 +68,7 @@ class Senses(private val context: Context, private val log: RawLog, private val 
     private val onSky = object : GnssStatus.Callback() {
         override fun onSatelliteStatusChanged(status: GnssStatus) {
             val now = SystemClock.elapsedRealtime()
-            if (now - skyAt < SKY_EVERY_MS) return
+            if (now - skyAt < skyEvery) return
             skyAt = now
             val sky = (0 until status.satelliteCount).map {
                 "${status.getConstellationType(it)}:${status.getSvid(it)}:${status.getCn0DbHz(it)}:${status.getElevationDegrees(it)}:${status.getAzimuthDegrees(it)}:${if (status.usedInFix(it)) 1 else 0}"
@@ -140,7 +145,7 @@ class Senses(private val context: Context, private val log: RawLog, private val 
             while (isActive) {
                 log.line("x", since(SystemClock.elapsedRealtime()), *state().toTypedArray())
                 runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
-                delay(CELLS_EVERY_MS)
+                delay(askEvery)
             }
         }
     }

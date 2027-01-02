@@ -5,6 +5,11 @@ import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 
+/** Takes what is measured, in the format of a [RawLog]. */
+interface Lines {
+    fun line(vararg parts: Any?)
+}
+
 /**
  * Everything received during a scan, each time it was received, for a later analysis. One line each, parts separated by tabs,
  * times in ms since the start. What repeats (devices, adverts, access points) is written once with a number.
@@ -27,7 +32,7 @@ import java.util.zip.GZIPOutputStream
  *     y  time  x  y  z                                turn rate, rad/s (every 200 ms)
  *     i  time  lux                                    light
  */
-class RawLog(file: File, startedAt: Long) {
+class RawLog(file: File, startedAt: Long) : Lines {
     private val thread = Executors.newSingleThreadExecutor()
     private val out = GZIPOutputStream(FileOutputStream(file), 16_384, true)
     private val numbers = HashMap<String, Int>()
@@ -46,7 +51,7 @@ class RawLog(file: File, startedAt: Long) {
         out.write('\n'.code)
     }
 
-    fun line(vararg parts: Any?) = write { put(parts.joinToString("\t") { clean(it) }) }
+    override fun line(vararg parts: Any?) = write { put(parts.joinToString("\t") { clean(it) }) }
 
     /** [what] is written before, the first time. */
     private fun number(kind: Char, what: String): Int = numbers.getOrPut("$kind$what") {

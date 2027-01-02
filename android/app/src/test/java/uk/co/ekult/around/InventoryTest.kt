@@ -63,7 +63,7 @@ class InventoryTest {
         val all = traces("b\t0\t1\t1\t-60", "b\t10\t2\t1\t-60", "b\t10000\t1\t1\t-60", "g\t0\t1.0\t2.0\t8\t400\t1.0\t0")
         assertEquals("3 messages from 2 addresses.", all.getValue(Sense.BLUETOOTH).says)
         assertEquals(listOf(2.0, 1.0), all.getValue(Sense.BLUETOOTH).steps)
-        assertEquals("10 s: 1.0 messages in 10 s", all.getValue(Sense.BLUETOOTH).stepText(1))
+        assertEquals("10 s: 1 messages", all.getValue(Sense.BLUETOOTH).stepText(1))
         assertEquals(3.6, all.getValue(Sense.PLACE).steps[0]!!, 0.001)
     }
 }

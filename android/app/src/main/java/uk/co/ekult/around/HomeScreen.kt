@@ -182,6 +182,7 @@ private fun AllPages() {
             page == Pages.USE -> WifiScreen(around, usedFirst = true, onOpen = onRouter)
             page == Pages.SETTINGS -> SettingsScreen()
             page == Pages.RECORDED -> InventoryScreen(done, hidden, open)
+            page == Pages.LIVE -> LiveScreen(hidden)
             page == Pages.ANTENNAS -> AntennasScreen(hidden)
             page == Pages.RECORDS -> RecordsScreen(hidden, onScan, done)
             // One that is gone at the chosen moment: what the whole scan knows of it.

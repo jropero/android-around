@@ -56,6 +56,7 @@ val Sense.color: Color get() = when (this) {
 fun InventoryScreen(kept: List<Kept>, hidden: Boolean, onPage: (String) -> Unit) = Page {
     val context = LocalContext.current
     Title("what is recorded")
+    OpenRow("right now", listOf(Say("the same, live: move the phone and see"))) { onPage(Pages.LIVE) }
     OpenRow("antennas", listOf(Say("which ones served your phone, and where", quiet = true))) { onPage(Pages.ANTENNAS) }
     OpenRow("records", listOf(Say("brightest, fastest, most magnetic…", quiet = true))) { onPage(Pages.RECORDS) }
     if (kept.isEmpty()) {
@@ -103,7 +104,7 @@ private fun TraceBlock(trace: Trace, open: Boolean, hidden: Boolean, onTap: () -
     }
     if (open) Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp)) {
         if (trace.steps.any { it != null }) {
-            Small("${sense.measure}; tap a bar")
+            Small("${sense.measure}, every 10 s; tap a bar")
             Columns(
                 trace.heights(), trace::stepText, sense.measure,
                 labels = (0..trace.steps.lastIndex step 12).map { it to span(it * STEP_MS) }, missing = "nothing written then",
@@ -125,12 +126,12 @@ private fun TraceBlock(trace: Trace, open: Boolean, hidden: Boolean, onTap: () -
 private const val MOST_RAW = 400
 
 /** As far above the lowest that makes sense for it. */
-private fun Trace.heights() = steps.map { value -> value?.let { (it - sense.floor).coerceAtLeast(0.0) } }
+fun Trace.heights() = steps.map { value -> value?.let { (it - sense.floor).coerceAtLeast(0.0) } }
 
 /** A small graph without words: what it tells is written below it. */
 @Composable
-private fun Spark(values: List<Double?>, color: Color) {
-    val most = values.maxOfOrNull { it ?: 0.0 }?.coerceAtLeast(0.1) ?: return
+fun Spark(values: List<Double?>, color: Color, /** What fills it at least, so that small changes stay small. */ usual: Double = 0.1) {
+    val most = values.maxOfOrNull { it ?: 0.0 }?.coerceAtLeast(usual) ?: return
     Canvas(Modifier.fillMaxWidth().height(44.dp)) {
         drawRect(Metro.Bar)
         val step = size.width / values.size
@@ -156,10 +157,10 @@ private val SYSTEM_COLORS = listOf("GPS" to Accent.CYAN, "Galileo" to Accent.AMB
 
 /** The sky from below: north is up, the rim is the horizon, the middle is above the head. */
 @Composable
-private fun SkyView(sky: List<Satellite>) {
+fun SkyView(sky: List<Satellite>, now: Boolean = false) {
     val colors = SYSTEM_COLORS.toMap()
     val used = sky.count { it.used }
-    Small(if (used == 0) "The satellites that were in the sky. None could be used." else "The sky when most were used. Full: used ($used). Ring: not used.")
+    Small(if (used == 0) "The satellites that were in the sky. None could be used." else "${if (now) "The sky now" else "The sky when most were used"}. Full: used ($used). Ring: not used.")
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
         Canvas(Modifier.fillMaxWidth(0.9f).aspectRatio(1f).semantics { contentDescription = "$used of ${sky.size} satellites used" }) {
             val radius = size.minDimension / 2 - 8.dp.toPx()

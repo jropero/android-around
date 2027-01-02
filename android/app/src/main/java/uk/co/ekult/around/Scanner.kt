@@ -146,6 +146,9 @@ object Scanner {
 
     private var tape: Tape? = null
 
+    /** The live page: gets what arrives, with the time since the phone started. Only on the main thread. */
+    var live: Lines? = null
+
     /** The one being made is not finished, so it is not in the list yet. */
     val tapeAt get() = tape?.at
 
@@ -211,7 +214,10 @@ object Scanner {
         tracks.clear()
         bleProblem = null
         state.value = Around(at = start, since = start)
-        val wifi = Wifi(context) { results -> tape?.let { tape -> results.forEach { logPoint(tape, it) } } }
+        val wifi = Wifi(context) { results ->
+            tape?.let { tape -> results.forEach { logPoint(tape, it) } }
+            live?.let { live -> results.forEach { toLive(live, it) } }
+        }
         var scanning: BluetoothLeScanner? = null
         var forTape = false
         var scanningSince = 0L
@@ -247,6 +253,7 @@ object Scanner {
                         tape.log.line("o", now - tape.start, own.bssid, own.ssid, own.level, own.frequency, own.capabilities)
                     }
                 }
+                live?.let { live -> wifi.own()?.let { live.line("o", now, it.bssid, it.ssid, it.level, it.frequency, it.capabilities) } }
                 val hide = Hide.on.value
                 val problems = listOfNotNull(problemOf(context), bleProblem, wifi.problem)
                 state.value = withContext(Dispatchers.Default) {
@@ -306,6 +313,7 @@ object Scanner {
             track.levels[step] = if (track.levels[step] == 0) result.rssi else maxOf(track.levels[step], result.rssi)
             if (it.tracks.size < MAX_TAPE) it.tracks[track.address] = track
         }
+        live?.line("b", now, track.address, "", result.rssi)
         track.connectable = track.connectable || result.isConnectable
         track.level += (result.rssi - track.level) * 0.3
         val advert = Advert(result.scanRecord?.bytes ?: return)
@@ -354,6 +362,14 @@ object Scanner {
             ),
         )
         result.informationElements.firstOrNull { it.id == LOAD }?.let { tape.log.line("l", time, result.BSSID, it.data().hex()) }
+    }
+
+    /** With the time of the result last: the same list is read several times. */
+    @Suppress("DEPRECATION")
+    private fun toLive(live: Lines, result: WifiResult) {
+        val time = result.timestamp / 1000
+        live.line("w", SystemClock.elapsedRealtime(), result.BSSID, result.level, time)
+        result.informationElements.firstOrNull { it.id == LOAD }?.let { live.line("l", SystemClock.elapsedRealtime(), result.BSSID, it.data().hex(), time) }
     }
 
     private fun problemOf(context: Context): String? {
@@ -417,7 +433,7 @@ private class Wifi(private val context: Context, private val onResults: (List<Wi
     private fun read() {
         val now = SystemClock.elapsedRealtime()
         val fresh = manager.scanResults.filter { now - it.timestamp / 1000 < WIFI_FRESH_MS }
-        val own = ownPoint()
+        val own = own()
         if (fresh.isEmpty() && own == null && at == null) return
         onResults(fresh)
         val heard = fresh.map { it.timestamp / 1000 to pointOf(it) }
@@ -433,7 +449,7 @@ private class Wifi(private val context: Context, private val onResults: (List<Wi
     /** The access point this phone is connected to, with its signal of now. */
     @Suppress("DEPRECATION") // the newer way needs one more permission
     @SuppressLint("MissingPermission")
-    private fun ownPoint(): Point? {
+    fun own(): Point? {
         val info = manager.connectionInfo ?: return null
         val bssid = info.bssid?.takeIf { it != "02:00:00:00:00:00" && info.networkId != -1 } ?: return null
         val known = manager.scanResults.find { it.BSSID == bssid }?.let(::pointOf)

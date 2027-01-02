@@ -14,6 +14,8 @@ object Pages {
     /** Every sense that a raw log has, with what it told. */
     const val RECORDED = "what is recorded"
     const val ANTENNAS = "antennas"
+    /** The same senses as in [RECORDED], of this moment. */
+    const val LIVE = "right now"
     const val RECORDS = "records"
     const val DEVICE = "device "
     const val ROUTER = "router "
