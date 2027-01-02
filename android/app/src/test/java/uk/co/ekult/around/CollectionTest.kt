@@ -21,6 +21,9 @@ class CollectionTest {
         assertEquals(SPECIES.size, SPECIES.map { it.id }.toSet().size)
         assertEquals(SPECIES.size, SPECIES.map { it.name }.toSet().size)
         assertTrue(SPECIES.none { ' ' in it.id })
+        assertEquals(emptyList<String>(), SPECIES.filter { pictureOf(it).isEmpty() }.map { it.id })
+        // Two that say the same could not be told apart.
+        assertEquals(SPECIES.size, SPECIES.map { labelOf(it).run { "$brand $thing" } }.toSet().size)
         assertTrue(Grade.entries.all { grade -> SPECIES.any { it.grade == grade } })
     }
 

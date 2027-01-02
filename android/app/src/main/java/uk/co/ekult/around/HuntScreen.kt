@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +32,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -64,9 +71,21 @@ private enum class Look { CAUGHT, SEEN, MISSING }
 
 private fun Album.lookOf(one: Species) = if (isCaught(one)) Look.CAUGHT else if (isSeen(one)) Look.SEEN else Look.MISSING
 
-/** Its colour and the number of squares tell how rare it is. */
+/** The line drawing of a type, as large as its place. */
 @Composable
-private fun SpeciesTile(one: Species, look: Look, modifier: Modifier, onClick: () -> Unit) {
+private fun Picture(one: Species, color: Color, modifier: Modifier) {
+    val path = remember(one) { PathParser().parsePathString(pictureOf(one)).toPath() }
+    Canvas(modifier) {
+        scale(size.width / 24, size.height / 24, Offset.Zero) {
+            drawPath(path, color, style = Stroke(1.3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** Its colour and the number of squares tell how rare it is, its picture what kind of thing. One that is missing shows only its outline.
+ * [times]: how often it was met; 0 is not shown. */
+@Composable
+private fun SpeciesTile(one: Species, look: Look, modifier: Modifier, times: Int = 0, onClick: () -> Unit) {
     val ink = when (look) {
         Look.CAUGHT -> one.grade.ink
         Look.SEEN -> Metro.Ink
@@ -76,18 +95,28 @@ private fun SpeciesTile(one: Species, look: Look, modifier: Modifier, onClick: (
         Look.CAUGHT -> "${one.name}, ${one.grade.label}, caught"
         Look.SEEN -> "${one.name}, ${one.grade.label}, only seen"
         Look.MISSING -> "not found yet, ${one.grade.label}"
-    }
+    } + if (times > 0) ", found ${if (times == 1) "once" else "$times times"}" else ""
     Column(
         modifier.aspectRatio(1f).tap(onClick = onClick)
             .then(if (look == Look.SEEN) Modifier.border(3.dp, one.grade.color) else Modifier.background(if (look == Look.CAUGHT) one.grade.color else Metro.Bar))
             .padding(10.dp).clearAndSetSemantics { contentDescription = says },
         Arrangement.SpaceBetween,
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            repeat(one.grade.ordinal + 1) { Box(Modifier.size(7.dp).background(if (look == Look.CAUGHT) ink else one.grade.color)) }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(one.grade.ordinal + 1) { Box(Modifier.size(7.dp).background(if (look == Look.CAUGHT) ink else one.grade.color)) }
+                }
+                if (times > 0) Text("×$times", color = ink, fontSize = 18.sp, lineHeight = 22.sp)
+            }
+            Picture(one, if (look == Look.MISSING) Metro.Faint else ink, Modifier.size(44.dp))
         }
         if (look == Look.MISSING) Text("?", color = ink, fontSize = 36.sp, lineHeight = 38.sp)
-        else Text(one.name, color = ink, fontSize = 15.sp, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        else Column {
+            val label = labelOf(one)
+            label.brand?.let { Text(it, color = ink, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Text(label.thing, color = ink, fontSize = 14.sp, lineHeight = 16.sp, maxLines = if (label.brand == null) 3 else 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -118,15 +147,15 @@ fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onWa
         Body("Nothing yet. Switch on the walk on the first page and go out: what you meet for the first time is shown here.")
         return@Page
     }
-    Small("What you caught for the first time, and when. Types that were only seen are in the findings.")
+    Small("What you caught for the first time, and when. Types that were only seen are in the findings. ×3: found three times until now.")
     var all by rememberSaveable { mutableStateOf(false) }
-    outings.take(if (all) outings.size else FEW_OUTINGS).forEachIndexed { i, one -> key(one.trip, one.at) { OutingBlock(one, i == 0, onWalk, onScan, onType) } }
+    outings.take(if (all) outings.size else FEW_OUTINGS).forEachIndexed { i, one -> key(one.trip, one.at) { OutingBlock(one, album, i == 0, onWalk, onScan, onType) } }
     if (!all && outings.size > FEW_OUTINGS) SmallButton("Show all ${outings.size}") { all = true }
 }
 
 /** The tiles of the [newest] turn over, one after the other. */
 @Composable
-private fun OutingBlock(one: Outing, newest: Boolean, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun OutingBlock(one: Outing, album: Album, newest: Boolean, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     val fresh = one.fresh
     val amount = if (fresh.isEmpty()) "nothing new" else "${fresh.size} new"
     val date = Kept(one.at, 0, 0).whenText
@@ -141,8 +170,8 @@ private fun OutingBlock(one: Outing, newest: Boolean, onWalk: (Long) -> Unit, on
         }
     }
     if (fresh.isEmpty()) return@Column
-    if (newest) TurningTiles(fresh, one.at, onType)
-    else TileGrid(fresh) { _, each, modifier -> SpeciesTile(each, Look.CAUGHT, modifier) { onType(each) } }
+    if (newest) TurningTiles(fresh, album, one.at, onType)
+    else TileGrid(fresh) { _, each, modifier -> SpeciesTile(each, Look.CAUGHT, modifier, album.of(each).size) { onType(each) } }
 }
 
 /** All there is to find. */
@@ -153,6 +182,7 @@ fun FindingsScreen(album: Album, bar: @Composable () -> Unit, onOpen: (Species) 
     ReadingNote()
     Body("${album.caught.size} of ${SPECIES.size} types caught" + if (album.onlySeen.isEmpty()) "." else ", ${album.onlySeen.size} only seen.")
     Small("Every scan looks for them. A filled tile is certain. One with only a frame was seen: a single sign, and it may be wrong. More squares are rarer. Going closer changes nothing.")
+    Small("×3: found three times. Each 10-minute scan counts once, and each day of the history. How many things they were cannot be told, as many change their address.")
     Column {
         RadioRow("by set", !byGrade) { byGrade = false }
         RadioRow("by rarity", byGrade) { byGrade = true }
@@ -163,7 +193,7 @@ fun FindingsScreen(album: Album, bar: @Composable () -> Unit, onOpen: (Species) 
     }
     groups.forEach { (label, list) ->
         Heading("$label: ${list.count(album::isCaught)} of ${list.size}")
-        TileGrid(list) { _, one, modifier -> SpeciesTile(one, album.lookOf(one), modifier) { onOpen(one) } }
+        TileGrid(list) { _, one, modifier -> SpeciesTile(one, album.lookOf(one), modifier, album.of(one).size) { onOpen(one) } }
     }
 }
 
@@ -176,7 +206,10 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, 
     val found = remember(album, one) { album.of(one) }
     Crumbs(from to onBack)
     Title(if (look == Look.MISSING) "not found yet" else one.name)
-    Text("${one.grade.label}, ${one.family.label}", color = Metro.Strong, fontSize = 22.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Picture(one, if (look == Look.MISSING) Metro.Faint else Metro.Ink, Modifier.size(64.dp))
+        Text("${one.grade.label}, ${one.family.label}", color = Metro.Strong, fontSize = 22.sp)
+    }
     if (look == Look.MISSING) Small("A hint:")
     Body(one.about)
     when (look) {
@@ -336,7 +369,7 @@ fun ReportScreen(around: Around, recording: Kept?, album: Album, open: (String) 
     val fresh = remember(album, recording.at) { album.newIn(recording.at) }
     if (fresh.isNotEmpty()) {
         Heading("new in your collection: ${fresh.size}")
-        TurningTiles(fresh, recording.at) { open("find ${it.id}") }
+        TurningTiles(fresh, album, recording.at) { open("find ${it.id}") }
     }
     val finds = remember(around) { around.finds.sortedWith(compareBy({ !it.sure }, { -it.species.grade.ordinal })) }
     val rare = finds.filter { it.sure && it.species.grade >= Grade.RARE }
@@ -364,7 +397,7 @@ fun ReportScreen(around: Around, recording: Kept?, album: Album, open: (String) 
 
 /** They turn only once for each outing ([at]). */
 @Composable
-private fun TurningTiles(list: List<Species>, at: Long, onOpen: (Species) -> Unit) {
+private fun TurningTiles(list: List<Species>, album: Album, at: Long, onOpen: (Species) -> Unit) {
     var turned by rememberSaveable(at) { mutableIntStateOf(0) }
     LaunchedEffect(list) {
         while (turned < list.size) {
@@ -372,18 +405,18 @@ private fun TurningTiles(list: List<Species>, at: Long, onOpen: (Species) -> Uni
             turned++
         }
     }
-    TileGrid(list) { i, one, modifier -> TurningTile(one, i < turned, modifier) { onOpen(one) } }
+    TileGrid(list) { i, one, modifier -> TurningTile(one, i < turned, modifier, album.of(one).size) { onOpen(one) } }
 }
 
 @Composable
-private fun TurningTile(one: Species, turned: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TurningTile(one: Species, turned: Boolean, modifier: Modifier, times: Int, onClick: () -> Unit) {
     val turn = remember { Animatable(if (turned) 1f else 0f) }
     LaunchedEffect(turned) { if (turned) turn.animateTo(1f, tween(TURN_MS)) }
     val open = turn.value >= 0.5f
     SpeciesTile(one, if (open) Look.CAUGHT else Look.MISSING, modifier.graphicsLayer {
         rotationY = if (turn.value < 0.5f) turn.value * 180 else (turn.value - 1) * 180
         cameraDistance = 14f * density
-    }, onClick)
+    }, if (open) times else 0, onClick)
 }
 
 @Composable
