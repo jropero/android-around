@@ -27,10 +27,9 @@ object History {
 
     @Synchronized
     fun load(context: Context) {
-        val now = System.currentTimeMillis()
-        val (fresh, old) = folder(context).listFiles().orEmpty().partition { file -> file.name.takeWhile { it.isDigit() }.toLongOrNull()?.let { now - it in 0..KEEP_MS } == true }
-        old.forEach { it.delete() }
-        state.value = fresh.mapNotNull { Snap.of(it.name) }.sortedBy { it.at }
+        // All are kept. What is left of a save that was cut off is not one.
+        File(folder(context), "new").delete()
+        state.value = folder(context).list().orEmpty().mapNotNull(Snap::of).sortedBy { it.at }
     }
 
     fun openLog(context: Context, at: Long) = RawLog(log(context, at), at)
@@ -38,7 +37,7 @@ object History {
     fun logText(context: Context, at: Long): String? = rawText(log(context, at))
 
     fun read(context: Context, at: Long, log: Boolean = true): Recording? = state.value.find { it.at == at }?.let { snap ->
-        runCatching { recordingOf(GZIPInputStream(File(folder(context), snap.file).inputStream()).bufferedReader().use { it.readText() }, System.currentTimeMillis()) }.getOrNull()
+        runCatching { recordingOf(GZIPInputStream(File(folder(context), snap.file).inputStream()).bufferedReader().use { it.readText() }) }.getOrNull()
             ?.let { if (log) it.withLog(log(context, at)) else it }
     }
 

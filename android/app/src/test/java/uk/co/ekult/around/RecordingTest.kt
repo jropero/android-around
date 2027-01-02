@@ -17,7 +17,7 @@ class RecordingTest {
     )
 
     @Test fun comesBackAsItWas() {
-        val read = recordingOf(recording.toText(), 1_000_000 + day)!!
+        val read = recordingOf(recording.toText())!!
         val lamp = read.heard.single()
         assertEquals("Lamp", lamp.name)
         assertEquals(0b101, lamp.minutes)
@@ -26,16 +26,14 @@ class RecordingTest {
         assertEquals(Load(14, 50), loadOf(read.points.single()))
     }
 
-    @Test fun notAfterEightWeeksNorIfBroken() {
-        assertNotNull(recordingOf(recording.toText(), 1_000_000 + 56 * day))
-        assertNull(recordingOf(recording.toText(), 1_000_001 + 56 * day))
-        assertNull(recordingOf(recording.toText().dropLast(9), 1_000_000))
+    @Test fun notIfBroken() {
+        assertNotNull(recordingOf(recording.toText()))
+        assertNull(recordingOf(recording.toText().dropLast(9)))
     }
 
-    @Test fun allOfTheLastEightWeeksNewestFirst() {
-        val now = 57 * day
+    @Test fun allOfThemNewestFirst() {
         val names = listOf("${2 * day}-600000-5.json", "${7 * day}-60000-3.json", "${7 * day}-120000-4.json", "${day / 2}-600000-9.json", "new", "x-1-2.json")
-        assertEquals(listOf(Kept(7 * day, 120_000, 4), Kept(2 * day, 600_000, 5)), keptOf(names, now))
+        assertEquals(listOf(Kept(7 * day, 120_000, 4), Kept(2 * day, 600_000, 5), Kept(day / 2, 600_000, 9)), keptOf(names))
         assertEquals(recording.kept, Kept.of(recording.kept.file))
     }
 

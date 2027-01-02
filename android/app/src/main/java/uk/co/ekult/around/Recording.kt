@@ -15,8 +15,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 const val LISTEN_MS = 10 * 60_000L
-const val KEEP_WEEKS = 8
-const val KEEP_MS = KEEP_WEEKS * 7 * 24 * 3_600_000L
 const val LOG = ".log.gz"
 private val WHEN = DateTimeFormatter.ofPattern("EEE d MMM, HH:mm", Locale.ENGLISH)
 
@@ -77,10 +75,9 @@ fun Recording.toText(): String = json.encodeToString(
     ),
 )
 
-/** Null if it cannot be read, or is too old at [now]. */
-fun recordingOf(text: String, now: Long): Recording? = runCatching {
+/** Null if it cannot be read. */
+fun recordingOf(text: String): Recording? = runCatching {
     val saved = json.decodeFromString<Saved>(text)
-    if (now - saved.at !in 0..KEEP_MS) return null
     Recording(
         saved.at, saved.length,
         saved.devices.map {
@@ -106,7 +103,7 @@ data class Kept(val at: Long, val length: Long, val devices: Int) {
 }
 
 /** The ones to show, newest first; of one that was saved several times while it ran, the longest. */
-fun keptOf(names: List<String>, now: Long): List<Kept> = names.mapNotNull(Kept::of).filter { now - it.at in 0..KEEP_MS }
+fun keptOf(names: List<String>): List<Kept> = names.mapNotNull(Kept::of)
     .sortedWith(compareBy({ -it.at }, { -it.length })).distinctBy { it.at }
 
 /** The scan of another [day] that began nearest to the same time of day as [from], to compare. */
@@ -115,7 +112,7 @@ fun List<Kept>.nearestOn(day: LocalDate, from: Kept): Kept? {
     return filter { it.day == day }.minByOrNull { abs(time(it) - time(from)) }
 }
 
-/** Every recording of the last [KEEP_WEEKS] weeks: a file with what the pages need, and a [RawLog] with everything. */
+/** Every recording, kept until the app is removed: a file with what the pages need, and a [RawLog] with everything. */
 object Recordings {
     private val state = MutableStateFlow<List<Kept>>(emptyList())
     val all: StateFlow<List<Kept>> = state
@@ -124,19 +121,17 @@ object Recordings {
 
     @Synchronized
     fun load(context: Context) {
-        val now = System.currentTimeMillis()
         val folder = folder(context)
         // Until 31 Dec 2026 there was only one, always in the same file.
         val old = File(context.filesDir, "recording.json")
         if (old.exists()) {
-            val moved = recordingOf(old.readText(), now)?.let { old.renameTo(File(folder, it.kept.file)) }
+            val moved = recordingOf(old.readText())?.let { old.renameTo(File(folder, it.kept.file)) }
             if (moved != false) old.delete()
         }
-        val kept = keptOf(folder.list().orEmpty().toList(), now)
+        val kept = keptOf(folder.list().orEmpty().toList())
         val names = kept.map { it.file }.toSet()
-        // A log whose scan was cut off is kept too. The one being written now is never too old.
-        fun isFreshLog(name: String) = name.endsWith(LOG) && name.removeSuffix(LOG).toLongOrNull()?.let { now - it in 0..KEEP_MS } == true
-        folder.listFiles()?.filter { it.name !in names && !isFreshLog(it.name) }?.forEach { it.delete() }
+        // Only what a longer save of the same scan replaced, and a save that was cut off. Never a log, also without its scan.
+        folder.listFiles()?.filter { it.name !in names && (it.name == "new" || Kept.of(it.name) != null) }?.forEach { it.delete() }
         state.value = kept
     }
 
@@ -146,7 +141,7 @@ object Recordings {
 
     /** [log]: also what its raw log adds, which takes longer. */
     fun read(context: Context, at: Long, log: Boolean = true): Recording? =
-        state.value.find { it.at == at }?.let { runCatching { recordingOf(File(folder(context), it.file).readText(), System.currentTimeMillis()) }.getOrNull() }
+        state.value.find { it.at == at }?.let { runCatching { recordingOf(File(folder(context), it.file).readText()) }.getOrNull() }
             ?.let { if (log) it.withLog(File(folder(context), "$at$LOG")) else it }
 
     /** Whole or not at all: Android may stop the app in the middle. Takes the place of what was saved earlier of the same one. */

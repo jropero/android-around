@@ -62,7 +62,7 @@ fun HistoryScreen(onOpen: (Snap) -> Unit) {
     Page {
         Title("history")
         MetroSwitch("a scan of 30 seconds every $SNAP_MINUTES minutes", on) { HistoryService.set(context, it) }
-        if (on) Needs() else Small("In the background, also with the screen off. It saves the Bluetooth devices, networks and mobile cells around you, without GPS. It stays on this phone, for $KEEP_WEEKS weeks.")
+        if (on) Needs() else Small("In the background, also with the screen off. It saves the Bluetooth devices, networks and mobile cells around you, and every 15 minutes your position. It stays on this phone until you remove the app.")
         val days = remember(all) { all.map { it.day }.distinct() }
         if (days.isEmpty()) {
             if (on) Body("The first scan takes half a minute.")

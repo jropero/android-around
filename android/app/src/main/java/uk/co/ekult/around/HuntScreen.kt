@@ -168,7 +168,7 @@ fun SpeciesScreen(one: Species, album: Album, from: String, onBack: () -> Unit, 
     Heading("recorded on ${meeting.whenText}")
     when {
         whole == null -> Small("Reading…")
-        whole.at == 0L -> Small("This scan was deleted after $KEEP_WEEKS weeks. Only what is above is kept for good.")
+        whole.at == 0L -> Small("This scan is not there any more. Only what is above was kept.")
         find == null -> Small("It is not in this scan any more, since the rules were changed.")
         else -> FoundDetails(find, whole) { onOpen(meeting.at, it) }
     }
@@ -237,7 +237,16 @@ fun AllTimeScreen(album: Album) = Page {
     hauls.filter { it.most != null }.maxByOrNull { it.most!! }?.let { Record("most at once: ${it.most} addresses", it) }
     hauls.maxByOrNull { it.points }?.let { Record("most access points: ${it.points}", it) }
     hauls.maxByOrNull { album.newIn(it.at).size }?.let { Record("most new types: ${album.newIn(it.at).size}", it) }
-    hauls.maxByOrNull { it.walked }?.takeIf { it.walked > 0 }?.let { Record("longest walk: ${metresText(it.walked)}", it) }
+    val walks by Walks.all.collectAsStateWithLifecycle()
+    // All scans of a walk are one.
+    val ways = remember(hauls, walks) {
+        val walkOf = walks.flatMap { walk -> walk.parts.map { it to walk.at } }.toMap()
+        hauls.groupBy { walkOf[it.at] ?: it.at }.values.toList()
+    }
+    ways.maxByOrNull { way -> way.sumOf { it.walked } }?.let { way ->
+        val walked = way.sumOf { it.walked }
+        if (walked > 0) Record("longest walk: ${metresText(walked)}", way.first())
+    }
 
     Heading("how rare they are")
     Grade.entries.reversed().forEach { grade ->
@@ -250,7 +259,7 @@ fun AllTimeScreen(album: Album) = Page {
     }
 
     Heading("kept for good")
-    Small("Types, totals and the places where you heard them, only on this phone. Scans are deleted after $KEEP_WEEKS weeks, this is not. It goes if you remove the app.")
+    Small("Types, totals and the places where you heard them, only on this phone. Erasing it does not erase the scans. All of it goes if you remove the app.")
     SmallButton(if (sure) "Tap again to erase everything, for good" else "Erase the collection") {
         if (sure) scope.launch { withContext(Dispatchers.IO) { Collection.erase(context) } }
         sure = !sure

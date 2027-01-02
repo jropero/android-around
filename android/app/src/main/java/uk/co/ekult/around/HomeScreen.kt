@@ -58,6 +58,8 @@ private const val RECORDINGS = "recordings"
 private const val RECORDED = "recorded "
 /** The same, but not a page itself: the way from the collection to something in a scan. */
 private const val VIA = "via "
+/** Followed by its start. */
+private const val WALK = "walk "
 private const val DAYS = "history"
 private const val TIME = "time"
 /** Behind the film: all that was heard in the moment where it was stopped. */
@@ -94,7 +96,9 @@ fun HomeScreen() {
             Recordings.load(context)
             History.load(context)
             Collection.load(context)
+            Walks.load(context)
         }
+        ListenService.goOn(context)
         if (History.isOn(context)) HistoryService.start(context)
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             Scanner.use(context, "screen", true)
@@ -111,6 +115,7 @@ fun HomeScreen() {
     val kept by Recordings.all.collectAsStateWithLifecycle()
     val days by History.all.collectAsStateWithLifecycle()
     val album by Collection.album.collectAsStateWithLifecycle()
+    val walks by Walks.all.collectAsStateWithLifecycle()
     // Also with each scan that arrives while the app is open: the pages keep themselves up to date. It can take a while after an update.
     LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { Collection.fill(context, kept, days) } }
     var path by rememberSaveable { mutableStateOf(listOf(HOME)) }
@@ -153,17 +158,24 @@ fun HomeScreen() {
     var step by rememberSaveable(chosen?.at, lastKey) { mutableIntStateOf(0) }
     // Behind the page of the time, only about the moment chosen there.
     val around = remember(whole, step, TIME in path, lastKey) { if (TIME in path || lastKey != null) whole.at(step) else whole }
+    val done = finished(kept)
     val from = path.dropLast(1).lastOrNull { !it.startsWith(VIA) }?.let(::titleOf).orEmpty()
     // Each page comes back where it was left.
     rememberSaveableStateHolder().SaveableStateProvider(path.joinToString("|")) {
         when {
-            page == RECORDINGS -> RecordingsScreen(finished(kept)) { open(RECORDED + it.at) }
+            page == RECORDINGS -> RecordingsScreen(finished(kept), walks, { open(WALK + it.at) }) { open(RECORDED + it.at) }
+            page.startsWith(WALK) -> WalkScreen(
+                walks.find { it.at == page.removePrefix(WALK).toLongOrNull() }, finished(kept), album,
+                { path = path + (RECORDED + it.at) + TIME }, { open(RECORDED + it.at) }, { open(SPECIES_PAGE + it.id) },
+            )
             page == DAYS -> HistoryScreen { open(RECORDED + it.at) }
-            page.startsWith(RECORDED) -> RecordedScreen(around, chosen, open)
+            page.startsWith(RECORDED) -> RecordedScreen(around, chosen, walks.any { chosen?.at in it.parts }, open)
             page == TIME -> TimeScreen(
                 whole, chosen, finished(kept), step, { step = it },
                 // The same page about another scan.
                 { other -> path = path.map { if (it.startsWith(RECORDED)) RECORDED + other.at else it } }, { open("device $it") }, { open(if (it == Group.WIFI) WIFI else "group ${it.name}") }, { open(MOMENT) },
+                // A walk goes on with its next scan.
+                onEnd = { chosen?.let { walks.after(it.at, done) }?.let { next -> path = path.map { if (it.startsWith(RECORDED)) RECORDED + next.at else it } } },
             )
             page.startsWith(LAST) -> TimeScreen(
                 whole, null, emptyList(), step, { step = it }, {},
@@ -232,7 +244,8 @@ fun HomeScreen() {
 @Composable
 private fun finished(kept: List<Kept>): List<Kept> {
     val until by ListenService.until.collectAsStateWithLifecycle()
-    return if (until == null) kept else kept.filter { it.at != Scanner.tapeAt }
+    val walking by ListenService.walks.collectAsStateWithLifecycle()
+    return if (until == null && walking == null) kept else kept.filter { it.at != Scanner.tapeAt }
 }
 
 /** The start of the scan that the pages behind this one are about. */
@@ -245,7 +258,7 @@ private fun lastOf(page: String): List<Long>? =
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 private fun clockAt(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(CLOCK)
 
-private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(page.removePrefix("kind ")).label else if (page.startsWith("group ")) Group.valueOf(page.removePrefix("group ")).label else if (page.startsWith(RECORDED)) "the scan" else if (page.startsWith(LAST)) "last 10 minutes" else if (page.startsWith(FIND)) speciesOf(page.removePrefix(FIND))?.name.orEmpty() else if (page.startsWith(SPECIES_PAGE)) speciesOf(page.removePrefix(SPECIES_PAGE))?.name.orEmpty() else when (page) {
+private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(page.removePrefix("kind ")).label else if (page.startsWith("group ")) Group.valueOf(page.removePrefix("group ")).label else if (page.startsWith(RECORDED)) "the scan" else if (page.startsWith(WALK)) "the walk" else if (page.startsWith(LAST)) "last 10 minutes" else if (page.startsWith(FIND)) speciesOf(page.removePrefix(FIND))?.name.orEmpty() else if (page.startsWith(SPECIES_PAGE)) speciesOf(page.removePrefix(SPECIES_PAGE))?.name.orEmpty() else when (page) {
     KNOWN -> "can be recognised"
     AIRTAGS -> "AirTags"
     WIFI -> "networks"
@@ -267,6 +280,8 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
     // It works without notifications too, so the answer does not matter.
     val ask = rememberLauncherForActivityResult(RequestPermission()) { ListenService.start(context) }
     val hidden by Hide.on.collectAsStateWithLifecycle()
+    val walking by ListenService.walks.collectAsStateWithLifecycle()
+    val walks by Walks.all.collectAsStateWithLifecycle()
     val on by History.on.collectAsStateWithLifecycle()
     val days by History.all.collectAsStateWithLifecycle()
     val recent = remember(days) { Recent.lastTen(days, System.currentTimeMillis()) }
@@ -278,11 +293,12 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
         ) {
             Title("around you now")
             around.problems.forEach { Body(it, warning = true) }
-            ListenBlock(kept, recent, onPlay, { onPlayLast(Recent.lastTen(days, System.currentTimeMillis())) }) { open(RECORDINGS) }
+            if (until == null) WalkBlock()
+            ListenBlock(kept, walks, recent, onPlay, { open(WALK + it.at) }, { onPlayLast(Recent.lastTen(days, System.currentTimeMillis())) }) { open(RECORDINGS) }
             val album by Collection.album.collectAsStateWithLifecycle()
             OpenRow(
                 "collection: ${album.caught.size} of ${SPECIES.size}",
-                listOf(Say(album.hauls.lastOrNull()?.let { "new in the last scan: ${freshText(album.newIn(it.at))}" } ?: "a hunt for rare things: a 10-minute scan starts it", quiet = album.hauls.isEmpty())),
+                listOf(Say(album.hauls.lastOrNull()?.let { "new in the last ${if (walks.any { walk -> it.at in walk.parts }) "walk" else "scan"}: ${freshText((walks.find { walk -> it.at in walk.parts }?.parts ?: listOf(it.at)).flatMap(album::newIn))}" } ?: "a hunt for rare things: a 10-minute scan starts it", quiet = album.hauls.isEmpty())),
             ) { open(ALBUM) }
             val today = remember(days) { days.count { it.day == LocalDate.now() } }
             OpenRow("history", listOf(Say(if (on) "a short scan every $SNAP_MINUTES minutes, $today today" else "off: it can scan every $SNAP_MINUTES minutes by itself", quiet = !on))) { open(DAYS) }
@@ -300,7 +316,7 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
             listOf(
                 BarAction(R.drawable.ic_radar, "radar") { open(RADAR) },
                 BarAction(R.drawable.ic_wifi, "networks") { open(WIFI) },
-                BarAction(R.drawable.ic_timer, "10 min", enabled = until == null) { ask.launch(POST_NOTIFICATIONS) },
+                BarAction(R.drawable.ic_timer, "10 min", enabled = until == null && walking == null) { ask.launch(POST_NOTIFICATIONS) },
             ),
         ) { menu = !menu }
     }
@@ -336,7 +352,7 @@ private fun Found(around: Around, open: (String) -> Unit) {
 
 /** How long the 10 minutes still take, or what they found. Nothing before the first time: the bar starts it. */
 @Composable
-private fun ListenBlock(kept: List<Kept>, recent: List<Snap>, onPlay: (Kept) -> Unit, onPlayLast: () -> Unit, onOpen: () -> Unit) {
+private fun ListenBlock(kept: List<Kept>, walks: List<Walk>, recent: List<Snap>, onPlay: (Kept) -> Unit, onWalk: (Walk) -> Unit, onPlayLast: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
     val until by ListenService.until.collectAsStateWithLifecycle()
     val end = until
@@ -355,7 +371,9 @@ private fun ListenBlock(kept: List<Kept>, recent: List<Snap>, onPlay: (Kept) -> 
         return
     }
     kept.firstOrNull()?.let { last ->
-        OpenRow("play the last ${span(last.length)}", listOf(Say("${last.whenText}, ${last.devices} addresses"))) { onPlay(last) }
+        val walk = walks.find { last.at in it.parts }
+        if (walk == null) OpenRow("play the last ${span(last.length)}", listOf(Say("${last.whenText}, ${last.devices} addresses"))) { onPlay(last) }
+        else OpenRow(if (walk.end == null) "this walk, until now" else "the last walk", listOf(Say("${walk.scans(kept).first().whenText}, ${metresText(walk.metres)}"))) { onWalk(walk) }
     }
     if (recent.isNotEmpty()) {
         val first = recent.first()
@@ -369,17 +387,27 @@ private fun ListenBlock(kept: List<Kept>, recent: List<Snap>, onPlay: (Kept) -> 
 }
 
 @Composable
-private fun RecordingsScreen(kept: List<Kept>, onOpen: (Kept) -> Unit) = Page {
-    Title("10-minute scans")
-    Small("Each one is kept for $KEEP_WEEKS weeks, only on this phone.")
+private fun RecordingsScreen(kept: List<Kept>, walks: List<Walk>, onWalk: (Walk) -> Unit, onOpen: (Kept) -> Unit) = Page {
+    Title("all scans")
+    Small("They are kept until you remove the app, only on this phone.")
     if (kept.isEmpty()) Body("None yet.")
-    kept.forEach { one -> OpenRow(one.whenText, listOf(Say("${one.devices} addresses in ${span(one.length)}"))) { onOpen(one) } }
+    // A walk is one line, at the place of its first scan.
+    val parts = remember(walks) { walks.flatMapTo(HashSet()) { it.parts } }
+    val rows = remember(kept, walks) {
+        (walks.mapNotNull { walk -> walk.scans(kept).takeIf { it.isNotEmpty() }?.let { it.first().at to (walk to it) } } + kept.filter { it.at !in parts }.map { it.at to (null to listOf(it)) })
+            .sortedByDescending { it.first }
+    }
+    rows.forEach { (_, row) ->
+        val (walk, scans) = row
+        if (walk != null) WalkRow(walk, scans) { onWalk(walk) }
+        else scans.first().let { one -> OpenRow(one.whenText, listOf(Say("${one.devices} addresses in ${span(one.length)}"))) { onOpen(one) } }
+    }
 }
 
 @Composable
-private fun RecordedScreen(around: Around, recording: Kept?, open: (String) -> Unit) = Page {
+private fun RecordedScreen(around: Around, recording: Kept?, ofWalk: Boolean, open: (String) -> Unit) = Page {
     val short = recording != null && recording.length < 60_000
-    Title(if (short) "a short scan" else "10 minutes")
+    Title(if (ofWalk) "part of a walk" else if (short) "a short scan" else "10 minutes")
     if (recording == null) {
         Body("It is not there any more.")
         return@Page
@@ -461,8 +489,8 @@ private fun AskScreen(onAnswer: () -> Unit) {
     Page {
         Title("around")
         Body("What your phone can hear around it, and you cannot: the devices and networks near you, and what they say about themselves.")
-        Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a 10-minute scan, to show how far you walked and what went along.")
-        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Nothing is kept, except what it hears when you ask for 10 minutes or turn on the history: that stays on the phone for $KEEP_WEEKS weeks. The collection of types, with the places where you found them, stays until you erase it.")
+        Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a 10-minute scan or a walk, and every 15 minutes with the history on, to show how far you walked and what went along.")
+        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Nothing is kept, except what it hears when you ask for 10 minutes or a walk, or turn on the history: that stays on the phone until you remove the app. The collection of types, with the places where you found them, stays until you erase it.")
         BigButton("Allow") { ask.launch(PERMISSIONS) }
         if (refused) {
             Body("Not everything was allowed. The location must be \"precise\".", warning = true)

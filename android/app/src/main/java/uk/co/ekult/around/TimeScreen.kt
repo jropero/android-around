@@ -92,7 +92,7 @@ private fun textAt(ms: Long, format: DateTimeFormatter) = Instant.ofEpochMilli(m
 fun TimeScreen(
     whole: Around, scan: Kept?, all: List<Kept>, step: Int, onStep: (Int) -> Unit, onScan: (Kept) -> Unit,
     onDevice: (String) -> Unit, onGroup: (Group) -> Unit, onList: () -> Unit,
-    clock: ((Float) -> Long)? = null, title: String? = null, pickable: Boolean = true,
+    clock: ((Float) -> Long)? = null, title: String? = null, pickable: Boolean = true, onEnd: () -> Unit = {},
 ) {
     val film by produceState<Film?>(null, whole) { value = if (whole.sights.isEmpty()) null else withContext(Dispatchers.Default) { Film(whole) } }
     val ready = film
@@ -112,7 +112,7 @@ fun TimeScreen(
     }
     FullScreen()
     val realAt: (Float) -> Long = clock ?: { t -> (scan?.at ?: 0L) + t.toLong() }
-    key(ready) { Player(ready, scan, all, step.coerceIn(0, ready.steps - 1), onStep, onScan, onDevice, onGroup, onList, realAt, title, pickable) }
+    key(ready) { Player(ready, scan, all, step.coerceIn(0, ready.steps - 1), onStep, onScan, onDevice, onGroup, onList, realAt, title, pickable, onEnd) }
 }
 
 /** Without Android's bars while the film is open; a swipe from the edge shows them for a moment. */
@@ -132,7 +132,7 @@ private fun FullScreen() {
 private fun Player(
     film: Film, scan: Kept?, all: List<Kept>, step: Int, onStep: (Int) -> Unit, onScan: (Kept) -> Unit,
     onDevice: (String) -> Unit, onGroup: (Group) -> Unit, onList: () -> Unit,
-    realAt: (Float) -> Long, title: String?, pickable: Boolean,
+    realAt: (Float) -> Long, title: String?, pickable: Boolean, onEnd: () -> Unit,
 ) {
     val last = film.steps - 1
     // Opened to be played; when one comes back to it, it stays where it was.
@@ -142,6 +142,7 @@ private fun Player(
     var choosing by remember { mutableStateOf(false) }
     val now by remember { derivedStateOf { Film.stepAt(time).coerceIn(0, last) } }
     val report by rememberUpdatedState(onStep)
+    val ended by rememberUpdatedState(onEnd)
 
     fun rest(at: Int, done: Boolean = true) {
         playing = false
@@ -165,6 +166,7 @@ private fun Player(
                 before = frame
             }
             rest(last)
+            ended()
         } else {
             animate(time, Film.restAt(goal), animationSpec = tween(SEEK_MS)) { value, _ -> time = value }
         }

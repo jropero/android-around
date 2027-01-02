@@ -2,7 +2,7 @@
 
 - [ ] **Days**: the history is there (a scan every 5 min). Still to do: recognise places, what is always there, what is new. Ping's `RadioReport` recognises places by their access points: take the idea, not the file.
 - [ ] **Worth a look**: a finder away from its owner that is with you in several places; a new device at home; an unprotected network with the name of a known one.
-- [ ] **Compare the 10-minute scans** (all of the last 8 weeks are kept): what turns up in more than one, on different ways. Only for addresses that do not change.
+- [ ] **Compare the 10-minute scans** (all are kept): what turns up in more than one, on different ways. Only for addresses that do not change.
 - [ ] **Look at one kind of data across all devices**: every maker block, every service, with counts, to find formats that are not decoded yet.
 - [ ] **Crowded channels**: which are taken, by how much (`loadOf`), and by whom (from WiFiAnalyzer).
 - [ ] **Drones**: read number, position and pilot (OpenDroneID); also sent over Wi-Fi.
@@ -15,6 +15,8 @@
 Not possible on the g55: air pressure and UWB (no sensor for them).
 
 ## Not checked yet
+- [ ] A real walk with a stop in a cafe: whether it rests and goes on at the right time, how much of the way is missed when it goes on, and the battery it takes.
+- [ ] Whether the pages stay fast after a year of history (about 1.6 GB and 100 000 short scans), now that nothing is deleted.
 - [ ] What the history costs in battery, and whether its scans stay on time off the charger (gaps in the bars of a day).
 - [ ] The history going on by itself after the phone restarts.
 - [ ] The history at night, from 8 January 2027 on: until then it pauses from 0:00 to 7:00 (`PAUSE_UNTIL`), which can be removed afterwards.

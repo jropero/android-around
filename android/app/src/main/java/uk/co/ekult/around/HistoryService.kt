@@ -72,7 +72,11 @@ class HistoryService : Service() {
         val start = SystemClock.elapsedRealtime()
         val log = History.openLog(this, at)
         // GPS on some scans only: every 15 minutes, so it is not on all the time.
-        val senses = Senses(this, log, start, gps = gpsForShort(LocalDateTime.now()))
+        // Nor while a walk rests: the phone is still where it was.
+        val place = ListenService.restingPlace()
+        val motion = Motion(start)
+        val senses = Senses(this, log, start, gps = place == null && gpsForShort(LocalDateTime.now()), motion = motion)
+        place?.let(senses::stayedAt)
         val end = {
             Scanner.endTape()
             Scanner.use(this, "history", false)
@@ -96,6 +100,7 @@ class HistoryService : Service() {
                 getSystemService(NotificationManager::class.java).notify(NOTICE_ID, notice(snap))
             }
             coroutineContext[Job]?.children?.forEach { it.cancel() }
+            if (motion.movedAt != null) ListenService.mayMove()
             lock.release()
         }
     }
@@ -121,6 +126,7 @@ class HistoryService : Service() {
     /** The alarm, a restart of the phone or an update of the app. */
     class Wake : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            ListenService.goOn(context)
             if (!History.isOn(context)) return
             val service = running
             if (service != null) {

@@ -19,6 +19,7 @@ import java.util.zip.GZIPOutputStream
  *     c  time  a mobile network cell, as Android describes it
  *     x  time  screen  battery  charging  network  location  bluetooth  wifi   the state of the phone (1 or 0, %)
  *     g  time  latitude  longitude  accuracy  altitude  speed  bearing
+ *     p  time  latitude  longitude  accuracy        instead of g: the phone rests since this position (no GPS used)
  *     s  time  system:satellite:strength:height:direction:used …
  *     m  time  x  y  z                                magnetic field, µT
  *     r  time  x  y  z  w                             how the phone is turned

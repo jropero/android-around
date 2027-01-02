@@ -41,7 +41,7 @@ private val EVERY_MS = mapOf(
  * acceleration and turn, light, and the state of the phone (screen, battery, network, location, Bluetooth, Wi-Fi).
  */
 @SuppressLint("MissingPermission") // checked before the first page
-class Senses(private val context: Context, private val log: RawLog, private val start: Long, private val gps: Boolean = true) {
+class Senses(private val context: Context, private val log: RawLog, private val start: Long, private val gps: Boolean = true, private val motion: Motion? = null) {
     private val location = context.getSystemService(LocationManager::class.java)
     private val sensors = context.getSystemService(SensorManager::class.java)
     private val phone = context.getSystemService(TelephonyManager::class.java)
@@ -53,6 +53,7 @@ class Senses(private val context: Context, private val log: RawLog, private val 
     private fun since(elapsed: Long) = elapsed - start
 
     private val onFix = LocationListener { fix ->
+        motion?.fix(fix.elapsedRealtimeNanos / 1_000_000, fix.speed.takeIf { fix.hasSpeed() }, fix.accuracy)
         val t = since(fix.elapsedRealtimeNanos / 1_000_000)
         if (t < 0) return@LocationListener
         log.line("g", t, fix.latitude, fix.longitude, fix.accuracy, fix.altitude, fix.speed, fix.bearing)
@@ -81,7 +82,10 @@ class Senses(private val context: Context, private val log: RawLog, private val 
             last[type] = t
             val v = event.values
             when (type) {
-                Sensor.TYPE_ACCELEROMETER -> if (v.size >= 3) log.line("a", t, v[0], v[1], v[2])
+                Sensor.TYPE_ACCELEROMETER -> if (v.size >= 3) {
+                    motion?.shake(event.timestamp / 1_000_000, v[0], v[1], v[2])
+                    log.line("a", t, v[0], v[1], v[2])
+                }
                 Sensor.TYPE_GYROSCOPE -> if (v.size >= 3) log.line("y", t, v[0], v[1], v[2])
                 Sensor.TYPE_LIGHT -> if (v.isNotEmpty()) log.line("i", t, v[0])
                 Sensor.TYPE_MAGNETIC_FIELD -> log.line("m", t, *v.take(4).toTypedArray())
@@ -117,6 +121,12 @@ class Senses(private val context: Context, private val log: RawLog, private val 
         )
     }
 
+    /** Instead of GPS, while the phone rests: where it was before, [fix]. */
+    fun stayedAt(fix: Fix) {
+        log.line("p", 0, fix.lat, fix.lon, fix.accuracy)
+        fixes += fix.copy(t = 0)
+    }
+
     fun start(scope: CoroutineScope) {
         // One that is missing or refused must not stop the others.
         if (gps) runCatching { location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0f, onFix, Looper.getMainLooper()) }
@@ -143,5 +153,39 @@ class Senses(private val context: Context, private val log: RawLog, private val 
         location.removeUpdates(onFix)
         location.unregisterGnssStatusCallback(onSky)
         sensors.unregisterListener(onSensor)
+    }
+}
+
+private const val CHEAP_MS = 20_000L
+private const val LOOK_MS = 60_000L
+
+/** Whether the phone goes somewhere just now. First only by its shaking; GPS, which costs more, only if that did not tell. The phone must be kept awake. */
+@SuppressLint("MissingPermission")
+suspend fun isGoing(context: Context): Boolean {
+    val start = SystemClock.elapsedRealtime()
+    val motion = Motion(start)
+    val location = context.getSystemService(LocationManager::class.java)
+    val sensors = context.getSystemService(SensorManager::class.java)
+    val onShake = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) = motion.shake(event.timestamp / 1_000_000, event.values[0], event.values[1], event.values[2])
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+    val onFix = LocationListener { motion.fix(it.elapsedRealtimeNanos / 1_000_000, it.speed.takeIf { _ -> it.hasSpeed() }, it.accuracy) }
+    var gps = false
+    try {
+        sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sensors.registerListener(onShake, it, FAST_US) }
+        while (motion.movedAt == null) {
+            val passed = SystemClock.elapsedRealtime() - start
+            if (passed >= LOOK_MS) return false
+            if (!gps && passed >= CHEAP_MS) {
+                gps = true
+                runCatching { location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0f, onFix, Looper.getMainLooper()) }
+            }
+            delay(1_000)
+        }
+        return true
+    } finally {
+        sensors.unregisterListener(onShake)
+        location.removeUpdates(onFix)
     }
 }
