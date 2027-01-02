@@ -137,6 +137,10 @@ fun RadarScreen(
 internal fun byDistance(sights: List<Sight>) =
     sights.sortedWith(compareBy({ roughMetres(it.level).last }, { -((it.level + 200) / 5) }, { it.first }, { it.id }))
 
+/** Without those that only say that their owner is near, often from a second address of a device that is there already. Not if [only] tags are wanted. */
+internal fun onStreet(sights: List<Sight>, only: Dot?, rare: Set<String>) =
+    if (only == Dot.TAGS) sights else sights.filter { !it.meaning.second || it.name != null || it.id in rare }
+
 /** Name, type and distance on one line. Without a name, the type stands for it. */
 @Composable
 private fun DeviceLine(sight: Sight, onClick: () -> Unit) = Row(
@@ -186,7 +190,7 @@ private fun Radar(
     val last = remember { arrayOf<Move?>(null) }
     val parts = remember(street) { arrayOf<List<Sector>?>(null) }
     val zoomed = remember(street, only) { arrayOf<Zoom?>(null) }
-    val seen = remember(shown, street) { if (street) shown else nearest(shown) }
+    val seen = remember(shown, street, only, around.rare) { if (street) onStreet(shown, only, around.rare.keys) else nearest(shown) }
     val zoom = remember(seen, boxes, street, only) {
         if (street) Zoom() else Zoom.on(if (only == Dot.OWN) boxes.map { it.nearest.level } else seen.map { it.level }, zoomed[0]).also { zoomed[0] = it }
     }
@@ -313,9 +317,12 @@ private fun Radar(
             move.now.sortedBy { it.id == picked }.forEach { name(it.id, radarNameOf(it, around.rare[it.id]), styleOf(it)) }
         }
     }
-    val more = shown.size - seen.size
+    val left = shown.size - seen.size
+    val more = if (street) 0 else left
     if (more > 0) {
         Box(Modifier.tap(label = "show all, as on the street") { picked = null; onStreet(true) }.heightIn(min = 48.dp), Alignment.CenterStart) { Small("+ $more further away ›", Metro.Ink) }
+    } else if (left > 0) {
+        Box(Modifier.tap(label = "show the tags") { picked = null; onOnly(Dot.TAGS) }.heightIn(min = 48.dp), Alignment.CenterStart) { Small("+ $left in Find My, owner near ›", Metro.Ink) }
     }
     val counts = around.sights.groupingBy(Dot::of).eachCount()
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp)) {

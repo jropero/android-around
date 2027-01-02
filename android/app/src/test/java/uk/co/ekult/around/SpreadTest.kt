@@ -16,6 +16,18 @@ class SpreadTest {
         sightOf(Heard("C0:00:00:00:00:01", AddressKind.STATIC, name, false, true, -90, 0, 0, 1, adverts.map { Advert(it.hexToByteArray()) }, emptyList()), Decoder(Names.NONE), Names.NONE)
 
     @Test
+    fun `the street leaves out what only says that its owner is near`() {
+        val near = sight(null, "07ff4c0012020003")
+        val named = sight("Keys", "07ff4c0012020003")
+        val airTag = sight(null, "07ff4c0012021003")
+        val lost = sight(null, "1eff4c00121900" + "ab".repeat(24))
+        val all = listOf(near, named, airTag, lost)
+        assertEquals(listOf(named, airTag, lost), onStreet(all, null, emptySet()))
+        assertEquals(all, onStreet(all, Dot.TAGS, emptySet()))
+        assertEquals(all, onStreet(all, null, setOf(near.id)))
+    }
+
+    @Test
     fun `a few all have a name, and none covers another`() {
         val places = Spread().place(marks(20), side).values.toList()
         assertTrue(places.all { it.named })
