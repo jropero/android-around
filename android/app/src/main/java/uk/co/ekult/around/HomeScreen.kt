@@ -189,7 +189,8 @@ private fun AllPages() {
             }
             page == Pages.SATELLITES -> SatellitesScreen(hidden) { open(Pages.SATELLITE + it) }
             page.startsWith(Pages.SATELLITE) -> SatellitePage(about(Pages.SATELLITE), from, back)
-            page == Pages.ANTENNAS -> AntennasScreen(hidden)
+            page == Pages.ANTENNAS -> AntennasScreen(hidden) { open(Pages.ANTENNA_NOW) }
+            page == Pages.ANTENNA_NOW -> AntennaNowScreen(hidden) { open(Pages.ANTENNAS) }
             page == Pages.RECORDS -> RecordsScreen(hidden, onScan, done)
             // One that is gone at the chosen moment: what the whole scan knows of it.
             page.startsWith(Pages.DEVICE) -> about(Pages.DEVICE).let { id -> DevicePage(id, if (around.sights.any { it.id == id }) around else whole, from, back) }
@@ -292,6 +293,7 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
             items = listOf(
                 (if (hidden) "show names" else "hide names, to show it to others") to { menu = false; Hide.set(context, !hidden) },
                 "satellites" to { menu = false; open(Pages.SATELLITES) },
+                "antennas" to { menu = false; open(Pages.ANTENNA_NOW) },
                 "what is recorded" to { menu = false; open(Pages.RECORDED) },
                 "settings" to { menu = false; open(Pages.SETTINGS) },
             ),

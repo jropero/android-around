@@ -59,7 +59,8 @@ fun InventoryScreen(kept: List<Kept>, hidden: Boolean, onPage: (String) -> Unit)
     OpenRow("right now", listOf(Say("the same, live: move the phone and see"))) { onPage(Pages.LIVE) }
     OpenRow("satellites", listOf(Say("the sky above you, live: for outside"))) { onPage(Pages.SATELLITES) }
     OpenRow("Bluetooth now", listOf(Say("who calls, what for, and how often"))) { onPage(Pages.TALK) }
-    OpenRow("antennas", listOf(Say("which ones served your phone, and where", quiet = true))) { onPage(Pages.ANTENNAS) }
+    OpenRow("antennas now", listOf(Say("which one serves your phone, and how far it is"))) { onPage(Pages.ANTENNA_NOW) }
+    OpenRow("antennas until now", listOf(Say("all that served it, and where", quiet = true))) { onPage(Pages.ANTENNAS) }
     OpenRow("records", listOf(Say("brightest, fastest, most magnetic…", quiet = true))) { onPage(Pages.RECORDS) }
     if (kept.isEmpty()) {
         Body("No long scan yet. A walk makes them.")

@@ -34,22 +34,23 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-private fun StillReading() {
+fun StillReading() {
     val left by Surveys.reading.collectAsStateWithLifecycle()
     if (left > 0) Small("Reading ${countOf(left, "scan")}…", Metro.Strong)
 }
 
-private val CELL_COLORS = listOf(Accent.CYAN, Accent.MAGENTA, Accent.LIME, Accent.ORANGE, Accent.VIOLET, Accent.YELLOW, Accent.TEAL, Accent.RED, Accent.BROWN, Accent.PINK)
-private fun colorOf(i: Int) = (CELL_COLORS.getOrNull(i) ?: Accent.STEEL).color
+val CELL_COLORS = listOf(Accent.CYAN, Accent.MAGENTA, Accent.LIME, Accent.ORANGE, Accent.VIOLET, Accent.YELLOW, Accent.TEAL, Accent.RED, Accent.BROWN, Accent.PINK)
+fun cellColor(i: Int) = (CELL_COLORS.getOrNull(i) ?: Accent.STEEL).color
 private fun Antenna.air() = mhz?.let { "$it MHz" } ?: if (modern) "5G" else "other"
 private const val FIRST_CELLS = 10
 
 /** The cells of the mobile network that served the phone: in one scan, and in all. */
 @Composable
-fun AntennasScreen(hidden: Boolean) = Page {
+fun AntennasScreen(hidden: Boolean, onNow: () -> Unit) = Page {
     val book by Surveys.book.collectAsStateWithLifecycle()
     val all = remember(book) { book.antennas() }
-    Title("antennas")
+    Title("antennas until now")
+    OpenRow("antennas now", listOf(Say("the one that serves your phone at this moment"))) { onNow() }
     StillReading()
     if (all.isEmpty()) return@Page Body("None read yet.")
     val masts = remember(all) { all.mapNotNull { one -> one.mast?.let { one.operator to it } }.distinct().size }
@@ -118,11 +119,11 @@ private fun Ribbon(scan: Survey) {
             if (cell < 0) return@forEachIndexed
             // -140 dBm is nothing, -60 very strong; an unknown one is only a foot.
             val part = if (scan.powers[i] == 0) 0.05f else ((scan.powers[i] + 140) / 80f).coerceIn(0.05f, 1f)
-            drawRect(if (i == chosen) Metro.Ink else colorOf(cell), Offset(i * step, size.height * (1 - part)), Size((step - 1.dp.toPx()).coerceAtLeast(1f), size.height * part))
+            drawRect(if (i == chosen) Metro.Ink else cellColor(cell), Offset(i * step, size.height * (1 - part)), Size((step - 1.dp.toPx()).coerceAtLeast(1f), size.height * part))
         }
     }
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
-        scan.antennas.take(CELL_COLORS.size).forEachIndexed { i, one -> Legend(colorOf(i), "${'A' + i} ${one.air()}") }
+        scan.antennas.take(CELL_COLORS.size).forEachIndexed { i, one -> Legend(cellColor(i), "${'A' + i} ${one.air()}") }
         if (scan.antennas.size > CELL_COLORS.size) Legend(Accent.STEEL.color, "others")
     }
     Small("Higher is a stronger signal. A new colour is a new antenna.")
@@ -168,7 +169,7 @@ fun RecordsScreen(hidden: Boolean, onScan: (Kept) -> Unit, kept: List<Kept>) = P
 
 /** Where a value is among things that are known. */
 @Composable
-private fun Ruler(value: Double, usual: List<Pair<Double, String>>) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+fun Ruler(value: Double, usual: List<Pair<Double, String>>) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
     val next = usual.indexOfFirst { it.first > value }
     val last = usual.lastIndex
     val part = if (next < 0) 1f else if (next == 0) 0f else {

@@ -7,22 +7,43 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 
-/** The cell that served the phone at one moment. [channel]: tells the frequency. [power]: dBm, null if Android did not know it. */
-class Serving(val id: String, val operator: String, val channel: Int?, val modern: Boolean, val power: Int?)
+/**
+ * A cell of the mobile network as the phone hears it at one moment. [id]: empty for a neighbour, which does not tell it. [channel]: tells the frequency.
+ * [code]: what also neighbours tell. Not unique in the world, but nearly so in a town. [power]: dBm. [clean]: how far above the noise, dB. [advance]: see [metresOf].
+ */
+class Cell(
+    val serving: Boolean, val id: String, val operator: String, val channel: Int?, val modern: Boolean, val power: Int?,
+    val code: String? = null, val clean: Int? = null, val advance: Int? = null,
+)
 
 private val CELL = Regex("m(?:Nci|Ci|Cid) ?= ?(\\d+)")
 private val OPERATOR = Regex("mAlphaLong ?= ?(.*?) mAlphaShort")
 private val POWER = Regex("(?:rsrp|ssRsrp|rssi) ?= ?(-\\d+)")
 private val RSRP = Regex("(?:rsrp|ssRsrp) ?= ?(-\\d+)")
 private val CHANNEL = Regex("m(?:Earfcn|NrArfcn) ?= ?(\\d+)")
+private val CODE = Regex("mPci ?= ?(\\d+)")
+private val CLEAN = Regex("(?:rssnr|ssSinr) ?= ?(-?\\d+)")
+private val ADVANCE = Regex(" ta ?= ?(\\d+)")
+/** What Android writes when it does not know. */
+private val NO_ID = setOf("268435455", "2147483647", "68719476735", "9223372036854775807")
 
-/** From a c line of a raw log; null for a neighbour. */
-fun servingOf(line: String): Serving? {
-    if (!line.startsWith("c\t") || "mRegistered=YES" !in line) return null
-    val id = CELL.find(line)?.groupValues?.get(1) ?: return null
-    val power = (RSRP.find(line) ?: POWER.find(line)?.takeIf { "CellInfoGsm" in line })?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -140..-40 }
-    return Serving(id, OPERATOR.find(line)?.groupValues?.get(1)?.trim().orEmpty(), CHANNEL.find(line)?.groupValues?.get(1)?.toIntOrNull(), "CellInfoNr" in line, power)
+/** From a c line of a raw log: one that serves the phone, or a neighbour. */
+fun cellOf(line: String): Cell? {
+    if (!line.startsWith("c\t") || "mRegistered=" !in line) return null
+    fun find(what: Regex) = what.find(line)?.groupValues?.get(1)
+    val power = (find(RSRP) ?: find(POWER)?.takeIf { "CellInfoGsm" in line })?.toIntOrNull()?.takeIf { it in -140..-40 }
+    val channel = find(CHANNEL)?.toIntOrNull()
+    val modern = "CellInfoNr" in line
+    return Cell(
+        "mRegistered=YES" in line, find(CELL)?.takeIf { it !in NO_ID }.orEmpty(), find(OPERATOR)?.trim().orEmpty(), channel, modern, power,
+        code = find(CODE)?.let { pci -> channel?.let { "$it/$pci" } }, clean = find(CLEAN)?.toIntOrNull()?.takeIf { it in -30..50 },
+        // Only of 4G: 5G counts in other steps.
+        advance = if (modern) null else find(ADVANCE)?.toIntOrNull()?.takeIf { it in 0..1282 },
+    )
 }
+
+/** The one that serves the phone; null for a neighbour. */
+fun servingOf(line: String): Cell? = if ("mRegistered=YES" !in line) null else cellOf(line)?.takeIf { it.id.isNotEmpty() }
 
 /** The frequency of a 4G channel, in MHz (3GPP 36.101). The bands that Android lists next to it are wrong in many cells: they are not used. */
 fun megahertzOf(channel: Int): Int? = when (channel) {
@@ -38,14 +59,14 @@ fun megahertzOf(channel: Int): Int? = when (channel) {
 
 /** One cell in one scan, or in all. [best]: dBm, 0 if never known. [times]: readings, one every 10 s. */
 @Serializable
-data class Antenna(val id: String, val operator: String, val mhz: Int? = null, val modern: Boolean = false, val best: Int = 0, val times: Int = 0, val first: Long = 0, val place: Place? = null) {
+data class Antenna(val id: String, val operator: String, val mhz: Int? = null, val modern: Boolean = false, val best: Int = 0, val times: Int = 0, val first: Long = 0, val place: Place? = null, /** As [Cell.code]. */ val code: String? = null) {
     /** All cells of a 4G mast (or of one site) share this number. For others it is not known how long it is. */
     val mast: Long? get() = if (modern || mhz == null) null else id.toLongOrNull()?.shr(8)
 
     operator fun plus(o: Antenna): Antenna {
         // The place belongs to the strongest that has one.
         val stronger = if (place == null) o else if (o.place == null) this else if (rank(o.best) > rank(best)) o else this
-        return copy(mhz = mhz ?: o.mhz, best = if (rank(o.best) > rank(best)) o.best else best, times = times + o.times, first = minOf(first, o.first), place = stronger.place)
+        return copy(mhz = mhz ?: o.mhz, best = if (rank(o.best) > rank(best)) o.best else best, times = times + o.times, first = minOf(first, o.first), place = stronger.place, code = code ?: o.code)
     }
 
     private fun rank(power: Int) = if (power == 0) Int.MIN_VALUE else power
@@ -79,7 +100,7 @@ enum class Feat(val sense: Sense?, val label: String, val unit: String) {
 
 /** [placeAt]: where the phone was in a step. */
 fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (Int) -> Place?): Survey {
-    val heard = HashMap<String, ArrayList<Pair<Int, Serving>>>()
+    val heard = HashMap<String, ArrayList<Pair<Int, Cell>>>()
     val cells = ArrayList<Pair<String?, Int>>()
     for (line in lines()) {
         val cell = servingOf(line) ?: continue
@@ -93,7 +114,7 @@ fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (I
     fun place(step: Int) = places.getOrPut(step) { placeAt(step) }
     val antennas = heard.map { (id, all) ->
         val (step, best) = all.maxBy { it.second.power ?: Int.MIN_VALUE }
-        Antenna(id, best.operator, best.channel?.takeIf { !best.modern }?.let(::megahertzOf), best.modern, best.power ?: 0, all.size, at + step * STEP_MS, place(step))
+        Antenna(id, best.operator, best.channel?.takeIf { !best.modern }?.let(::megahertzOf), best.modern, best.power ?: 0, all.size, at + step * STEP_MS, place(step), best.code)
     }.sortedByDescending { it.times }
     val index = antennas.withIndex().associate { it.value.id to it.index }
     val traces = tracesOf(lines()).associateBy { it.sense }
@@ -107,7 +128,7 @@ fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (I
 }
 
 /** Raise it after changing what is read: all scans are then read again. */
-private const val READ = 1
+private const val READ = 2
 
 /** What [Survey] tells of all scans. files/surveys.json has places, and can be made again from the scans. */
 object Surveys {

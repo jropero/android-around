@@ -139,6 +139,7 @@ private fun LiveBlock(one: Live, open: Boolean, hidden: Boolean, onPage: (String
     if (open) Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp)) {
         TRY[sense]?.let { Small(it, Metro.Strong) }
         if (sense == Sense.SKY) SmallButton("Open the sky, which turns with you") { onPage(Pages.SATELLITES) }
+        if (sense == Sense.CELLS) SmallButton("Open the antennas of now") { onPage(Pages.ANTENNA_NOW) }
         if (sense == Sense.BLUETOOTH) SmallButton("See who calls, and what for") { onPage(Pages.TALK) }
         Small(sense.about, Metro.Ink)
         one.line?.takeIf { !hidden }?.let { line ->

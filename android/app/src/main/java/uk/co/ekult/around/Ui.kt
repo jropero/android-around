@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -189,8 +190,8 @@ fun HiddenNote() = Body("Names are hidden now. The menu of the first page shows 
 
 /** A number that changes all the time, and what it is. Always of the same size, so that the page below does not move. */
 @Composable
-fun BigNumber(number: Int, color: Color, what: String, more: String, quiet: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-    Text("$number", Modifier.widthIn(min = 84.dp), color = color, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Light, maxLines = 1)
+fun BigNumber(number: Int, color: Color, what: String, more: String, quiet: String, width: Dp = 84.dp) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+    Text("$number", Modifier.widthIn(min = width), color = color, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Light, maxLines = 1)
     Column(Modifier.weight(1f)) {
         Text(what, fontSize = 20.sp, lineHeight = 25.sp, maxLines = 1)
         Text(more, fontSize = 20.sp, lineHeight = 25.sp, maxLines = 1)

@@ -13,7 +13,8 @@ object Pages {
     const val SETTINGS = "settings"
     /** Every sense that a raw log has, with what it told. */
     const val RECORDED = "what is recorded"
-    const val ANTENNAS = "antennas"
+    const val ANTENNAS = "antennas until now"
+    const val ANTENNA_NOW = "antennas now"
     /** The same senses as in [RECORDED], of this moment. */
     const val LIVE = "right now"
     const val SATELLITES = "satellites"
