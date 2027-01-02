@@ -304,7 +304,6 @@ private fun WatchBlock(one: Watch, album: Album, book: Guestbook, looked: Long, 
     Column {
         Heading(if (one.night) "night to ${dayText(one.date)}" else dayText(one.date))
         if (one.scans.isNotEmpty()) Small("${countOf(one.scans.size, "scan")}, ${clockText(one.scans.first())} to ${clockText(one.scans.last())}")
-        if (one.night && isPaused(one.date.atStartOfDay())) Small("None from 0:00 to 7:00 until 7 January, because Ping measures its battery use then.")
     }
     if (one.isQuiet) Small(if (one.night) "A quiet night: nothing new." else "Nothing new.")
     if (one.fresh.isNotEmpty()) {

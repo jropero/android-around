@@ -62,7 +62,7 @@ class HistoryService : Service() {
     }
 
     private fun scan() {
-        if (job?.isActive == true || Scanner.tapeAt != null || !canScan(this) || isPaused(LocalDateTime.now())) return
+        if (job?.isActive == true || Scanner.tapeAt != null || !canScan(this)) return
         lock.acquire(SNAP_MS + 30_000)
         val at = System.currentTimeMillis()
         val start = SystemClock.elapsedRealtime()

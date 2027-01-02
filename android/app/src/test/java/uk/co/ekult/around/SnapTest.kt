@@ -1,7 +1,6 @@
 package uk.co.ekult.around
 
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,13 +35,6 @@ class SnapTest {
         assertTrue(gpsForShort(day.atTime(9, 45)))
         assertFalse(gpsForShort(day.atTime(9, 5)))
         assertFalse(gpsForShort(day.atTime(9, 20)))
-    }
-
-    @Test fun nightsOfTheTrialStayFree() {
-        assertEquals(LocalDateTime.of(2027, 1, 1, 7, 0), nextSnap(LocalDateTime.of(2026, 12, 31, 23, 56)))
-        assertEquals(LocalDateTime.of(2027, 1, 7, 7, 0), nextSnap(LocalDateTime.of(2027, 1, 7, 3, 12)))
-        assertFalse(isPaused(LocalDateTime.of(2027, 1, 7, 7, 0)))
-        assertFalse(isPaused(LocalDateTime.of(2027, 1, 8, 3, 0)))
     }
 
     @Test fun aDayWithGaps() {

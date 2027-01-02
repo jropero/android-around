@@ -156,7 +156,7 @@ private fun DayView(day: Day, date: LocalDate, onOpen: (Snap) -> Unit) {
         Legend(Accent.GREEN.color, "another place")
         Legend(Metro.Amber, "AirTag")
     }
-    Small("${day.size} scans on this day. Where there is no bar there was no scan." + if (isPaused(date.atTime(0, 0))) " Until 7 January there are none from 0:00 to 7:00, because Ping measures its battery use then." else "")
+    Small("${day.size} scans on this day. Where there is no bar there was no scan.")
 }
 
 @Composable

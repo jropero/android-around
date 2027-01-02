@@ -21,7 +21,7 @@ Not possible on the g55: air pressure and UWB (no sensor for them).
 - [ ] Whether the pages stay fast after a year of history (about 1.6 GB and 100 000 short scans), now that nothing is deleted.
 - [ ] What the history costs in battery, and whether its scans stay on time off the charger (gaps in the bars of a day).
 - [ ] The history going on by itself after the phone restarts.
-- [ ] The history at night, from 8 January 2027 on: until then it pauses from 0:00 to 7:00 (`PAUSE_UNTIL`), which can be removed afterwards.
+- [ ] The history at night: until 2 January 2027 it paused from 0:00 to 7:00.
 - [ ] The picture of the way walked, on screen: it is hidden while names are hidden. The demo app can show it with a disguised walk.
 - [ ] Moving between days in the film of a scan.
 - [ ] Something that really goes along (a second Bluetooth device carried on a walk) being found by `wentAlong`.

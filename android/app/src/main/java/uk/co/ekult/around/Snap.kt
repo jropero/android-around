@@ -9,20 +9,13 @@ import java.time.temporal.ChronoUnit
 const val SNAP_MINUTES = 5
 const val SNAP_MS = 30_000L
 const val SLOTS = 24 * 60 / SNAP_MINUTES
-/** Ping compares its battery use from 0:00 to 7:00 on the same phone: no scans of our own in these nights. */
-private val PAUSE_UNTIL: LocalDate = LocalDate.of(2027, 1, 8)
-private const val PAUSE_ENDS = 7
-
-fun isPaused(at: LocalDateTime) = at.toLocalDate() < PAUSE_UNTIL && at.hour < PAUSE_ENDS
 
 /** Every 15 minutes a short scan also asks for a position and the sky, as the long ones do. */
 fun gpsForShort(at: LocalDateTime) = at.minute % 15 == 0
 
 /** The next one after [now]: at 12:00, 12:05… */
-fun nextSnap(now: LocalDateTime): LocalDateTime {
-    val next = now.truncatedTo(ChronoUnit.HOURS).plusMinutes((now.minute / SNAP_MINUTES + 1L) * SNAP_MINUTES)
-    return if (isPaused(next)) next.toLocalDate().atTime(PAUSE_ENDS, 0) else next
-}
+fun nextSnap(now: LocalDateTime): LocalDateTime =
+    now.truncatedTo(ChronoUnit.HOURS).plusMinutes((now.minute / SNAP_MINUTES + 1L) * SNAP_MINUTES)
 
 /**
  * One short scan of the history. Its numbers are in the name of its file, so that a day can be shown without reading hundreds.
@@ -62,7 +55,7 @@ data class Snap(val at: Long, val length: Long, val counts: List<Int>, val conne
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
-/** A day of the history: each step is one of its [SLOTS]. Without a scan (paused, phone off) nothing is said. */
+/** A day of the history: each step is one of its [SLOTS]. Without a scan (history or phone off) nothing is said. */
 class Day(snaps: List<Snap>) : Tiles {
     private val slots = arrayOfNulls<Snap>(SLOTS).also { all -> snaps.sortedBy { it.at }.forEach { all[it.slot] = it } }
     override val steps = SLOTS
