@@ -1,6 +1,5 @@
 package uk.co.ekult.around
 
-import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
@@ -8,11 +7,11 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
-import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -68,15 +67,17 @@ private const val MOMENT = "moment"
 private const val LAST = "last "
 private const val ALONG = "along"
 private const val ALWAYS = "always"
-/** The collection of types. Behind a recording: "report", "find wilo". */
-private const val ALBUM = "album"
-private const val TYPES = "all types"
-private const val RAREST = "rarest finds"
+/** The hunt: four pages with a bar of their own. */
+private const val NEW = "hunt new"
+private const val FINDINGS = "hunt findings"
+private const val MAP = "hunt map"
+private const val STATS = "hunt stats"
 private const val ALL_TIME = "all time"
 private const val WHAT = "what is around"
 private const val MAKERS = "makers"
 private const val WIFI_STATS = "Wi-Fi around"
 private const val DAY = "through the day"
+/** Behind a recording, as "find wilo". */
 private const val REPORT = "report"
 private const val FIND = "find "
 private const val SPECIES_PAGE = "species "
@@ -160,6 +161,8 @@ fun HomeScreen() {
     val around = remember(whole, step, TIME in path, lastKey) { if (TIME in path || lastKey != null) whole.at(step) else whole }
     val done = finished(kept)
     val from = path.dropLast(1).lastOrNull { !it.startsWith(VIA) }?.let(::titleOf).orEmpty()
+    // From one page of the hunt to another: they do not pile up, so the way back is always the first page.
+    val huntBar = @Composable { HuntBar(page) { tab -> path = path.dropLast(1) + tab } }
     // Each page comes back where it was left.
     rememberSaveableStateHolder().SaveableStateProvider(path.joinToString("|")) {
         when {
@@ -192,9 +195,10 @@ fun HomeScreen() {
             page == WIFI -> WifiScreen(around) { open("router $it") }
             page == USE -> UseScreen(around) { open("router $it") }
             page == SETTINGS -> SettingsScreen()
-            page == ALBUM -> CollectionScreen(album, { path = path + (VIA + it.at) + REPORT }, open)
-            page == TYPES -> TypesScreen(album) { open(SPECIES_PAGE + it.id) }
-            page == RAREST -> RarestScreen(album) { open(SPECIES_PAGE + it.id) }
+            page == NEW -> NewScreen(album, walks, huntBar, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
+            page == FINDINGS -> FindingsScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
+            page == MAP -> RareMapScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
+            page == STATS -> HuntStatsScreen(album, huntBar, open)
             page == WHAT -> WhatScreen(album)
             page == MAKERS -> MakersScreen(album)
             page == WIFI_STATS -> WifiStatsScreen(album)
@@ -266,7 +270,10 @@ private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(p
     HOME -> "now"
     ALWAYS -> "all the time"
     TIME -> "travel in time"
-    ALBUM -> "collection"
+    NEW -> "new"
+    FINDINGS -> "findings"
+    MAP -> "map"
+    STATS -> "stats"
     MOMENT -> "that moment"
     ALONG -> "went along with you"
     else -> page
@@ -277,10 +284,7 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     val until by ListenService.until.collectAsStateWithLifecycle()
-    // It works without notifications too, so the answer does not matter.
-    val ask = rememberLauncherForActivityResult(RequestPermission()) { ListenService.start(context) }
     val hidden by Hide.on.collectAsStateWithLifecycle()
-    val walking by ListenService.walks.collectAsStateWithLifecycle()
     val walks by Walks.all.collectAsStateWithLifecycle()
     val on by History.on.collectAsStateWithLifecycle()
     val days by History.all.collectAsStateWithLifecycle()
@@ -298,8 +302,8 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
             val album by Collection.album.collectAsStateWithLifecycle()
             OpenRow(
                 "collection: ${album.caught.size} of ${SPECIES.size}",
-                listOf(Say(album.hauls.lastOrNull()?.let { "new in the last ${if (walks.any { walk -> it.at in walk.parts }) "walk" else "scan"}: ${freshText((walks.find { walk -> it.at in walk.parts }?.parts ?: listOf(it.at)).flatMap(album::newIn))}" } ?: "a hunt for rare things: a 10-minute scan starts it", quiet = album.hauls.isEmpty())),
-            ) { open(ALBUM) }
+                listOf(Say(album.hauls.lastOrNull()?.let { "new in the last ${if (walks.any { walk -> it.at in walk.parts }) "walk" else "scan"}: ${freshText((walks.find { walk -> it.at in walk.parts }?.parts ?: listOf(it.at)).flatMap(album::newIn))}" } ?: "a hunt for rare things: a walk starts it", quiet = album.hauls.isEmpty())),
+            ) { open(NEW) }
             val today = remember(days) { days.count { it.day == LocalDate.now() } }
             OpenRow("history", listOf(Say(if (on) "a short scan every $SNAP_MINUTES minutes, $today today" else "off: it can scan every $SNAP_MINUTES minutes by itself", quiet = !on))) { open(DAYS) }
             Found(around, open)
@@ -316,7 +320,7 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
             listOf(
                 BarAction(R.drawable.ic_radar, "radar") { open(RADAR) },
                 BarAction(R.drawable.ic_wifi, "networks") { open(WIFI) },
-                BarAction(R.drawable.ic_timer, "10 min", enabled = until == null && walking == null) { ask.launch(POST_NOTIFICATIONS) },
+                BarAction(R.drawable.ic_hunt, "hunting") { open(NEW) },
             ),
         ) { menu = !menu }
     }
@@ -350,7 +354,7 @@ private fun Found(around: Around, open: (String) -> Unit) {
     }
 }
 
-/** How long the 10 minutes still take, or what they found. Nothing before the first time: the bar starts it. */
+/** How long the 10 minutes still take, or what they found. Nothing before the first time. */
 @Composable
 private fun ListenBlock(kept: List<Kept>, walks: List<Walk>, recent: List<Snap>, onPlay: (Kept) -> Unit, onWalk: (Walk) -> Unit, onPlayLast: () -> Unit, onOpen: () -> Unit) {
     val context = LocalContext.current
@@ -471,12 +475,22 @@ private fun WifiRow(around: Around, onClick: () -> Unit) {
     )
 }
 
-/** A page that scrolls. */
+/** The bar of the hunt, with the open page filled. */
 @Composable
-fun Page(content: @Composable ColumnScope.() -> Unit) = Column(
-    Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(GUTTER, 16.dp),
-    Arrangement.spacedBy(18.dp), content = content,
+private fun HuntBar(page: String, onTab: (String) -> Unit) = AppBar(
+    listOf(NEW to R.drawable.ic_new, FINDINGS to R.drawable.ic_findings, MAP to R.drawable.ic_map, STATS to R.drawable.ic_stats)
+        .map { (tab, icon) -> BarAction(icon, titleOf(tab), chosen = tab == page) { if (tab != page) onTab(tab) } },
 )
+
+/** A page that scrolls, above its [bar] if it has one. */
+@Composable
+fun Page(bar: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(GUTTER, 16.dp),
+        Arrangement.spacedBy(18.dp), content = content,
+    )
+    bar()
+}
 
 @Composable
 private fun AskScreen(onAnswer: () -> Unit) {
@@ -489,8 +503,8 @@ private fun AskScreen(onAnswer: () -> Unit) {
     Page {
         Title("around")
         Body("What your phone can hear around it, and you cannot: the devices and networks near you, and what they say about themselves.")
-        Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a 10-minute scan or a walk, and every 15 minutes with the history on, to show how far you walked and what went along.")
-        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Nothing is kept, except what it hears when you ask for 10 minutes or a walk, or turn on the history: that stays on the phone until you remove the app. The collection of types, with the places where you found them, stays until you erase it.")
+        Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a walk, and every 15 minutes with the history on, to show how far you walked and what went along.")
+        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Nothing is kept, except what it hears when you switch on a walk or the history: that stays on the phone until you remove the app. The collection of types, with the places where you found them, stays until you erase it.")
         BigButton("Allow") { ask.launch(PERMISSIONS) }
         if (refused) {
             Body("Not everything was allowed. The location must be \"precise\".", warning = true)

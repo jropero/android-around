@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -99,11 +101,56 @@ private fun TileGrid(list: List<Species>, tile: @Composable (Int, Species, Modif
     }
 }
 
+/** Older scans are still being read. */
+@Composable
+fun ReadingNote() {
+    val reading by Collection.reading.collectAsStateWithLifecycle()
+    if (reading > 0) Small("Reading $reading older scans. The numbers still grow.", Metro.Strong)
+}
+
+/** What was found for the first time, walk by walk. */
+@Composable
+fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
+    Title("new")
+    ReadingNote()
+    val outings = remember(album, walks) { outingsOf(album, walks) }
+    if (outings.isEmpty()) {
+        Body("Nothing yet. Switch on the walk on the first page and go out: what you meet for the first time is shown here.")
+        return@Page
+    }
+    Small("What you caught for the first time, and when. Types that were only seen are in the findings.")
+    var all by rememberSaveable { mutableStateOf(false) }
+    outings.take(if (all) outings.size else FEW_OUTINGS).forEachIndexed { i, one -> key(one.trip, one.at) { OutingBlock(one, i == 0, onWalk, onScan, onType) } }
+    if (!all && outings.size > FEW_OUTINGS) SmallButton("Show all ${outings.size}") { all = true }
+}
+
+/** The tiles of the [newest] turn over, one after the other. */
+@Composable
+private fun OutingBlock(one: Outing, newest: Boolean, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val fresh = one.fresh
+    val amount = if (fresh.isEmpty()) "nothing new" else "${fresh.size} new"
+    val date = Kept(one.at, 0, 0).whenText
+    val best = one.best?.let { Say("the rarest: ${it.name}, ${it.grade.label}", quiet = true) }
+    when (one.trip) {
+        Trip.WALK -> OpenRow("walk: $amount", listOfNotNull(Say("$date, ${metresText(one.metres)}" + if (one.goesOn) ", goes on" else ""), best)) { onWalk(one.at) }
+        Trip.SCAN -> OpenRow("10 minutes: $amount", listOfNotNull(Say(date), best)) { onScan(one.at) }
+        Trip.DAY -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("history: $amount", fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Light)
+            Text("in the short scans of a day, from $date", fontSize = 18.sp, lineHeight = 24.sp)
+            best?.let { Small(it.short) }
+        }
+    }
+    if (fresh.isEmpty()) return@Column
+    if (newest) TurningTiles(fresh, one.at, onType)
+    else TileGrid(fresh) { _, each, modifier -> SpeciesTile(each, Look.CAUGHT, modifier) { onType(each) } }
+}
+
 /** All there is to find. */
 @Composable
-fun TypesScreen(album: Album, onOpen: (Species) -> Unit) = Page {
+fun FindingsScreen(album: Album, bar: @Composable () -> Unit, onOpen: (Species) -> Unit) = Page(bar) {
     var byGrade by rememberSaveable { mutableStateOf(false) }
-    Title("all types")
+    Title("findings")
+    ReadingNote()
     Body("${album.caught.size} of ${SPECIES.size} types caught" + if (album.onlySeen.isEmpty()) "." else ", ${album.onlySeen.size} only seen.")
     Small("Every scan looks for them. A filled tile is certain. One with only a frame was seen: a single sign, and it may be wrong. More squares are rarer. Going closer changes nothing.")
     Column {
@@ -203,7 +250,7 @@ fun AllTimeScreen(album: Album) = Page {
     val hauls = album.hauls
     Title("all time")
     if (hauls.isEmpty() && album.shortScans == 0) {
-        Body("Nothing yet: the first 10-minute scan starts it.")
+        Body("Nothing yet: the first walk starts it.")
         return@Page
     }
     val minutes = hauls.sumOf { it.length } / 60_000 + album.shortScans * SNAP_MS / 60_000
@@ -289,14 +336,7 @@ fun ReportScreen(around: Around, recording: Kept?, album: Album, open: (String) 
     val fresh = remember(album, recording.at) { album.newIn(recording.at) }
     if (fresh.isNotEmpty()) {
         Heading("new in your collection: ${fresh.size}")
-        var turned by rememberSaveable(recording.at) { mutableIntStateOf(0) }
-        LaunchedEffect(fresh) {
-            while (turned < fresh.size) {
-                delay(if (turned == fresh.lastIndex) 900 else 350)
-                turned++
-            }
-        }
-        TileGrid(fresh) { i, one, modifier -> TurningTile(one, i < turned, modifier) { open("find ${one.id}") } }
+        TurningTiles(fresh, recording.at) { open("find ${it.id}") }
     }
     val finds = remember(around) { around.finds.sortedWith(compareBy({ !it.sure }, { -it.species.grade.ordinal })) }
     val rare = finds.filter { it.sure && it.species.grade >= Grade.RARE }
@@ -320,6 +360,19 @@ fun ReportScreen(around: Around, recording: Kept?, album: Album, open: (String) 
         Heading("also there")
         usual.forEach { FindRow(it, open) }
     }
+}
+
+/** They turn only once for each outing ([at]). */
+@Composable
+private fun TurningTiles(list: List<Species>, at: Long, onOpen: (Species) -> Unit) {
+    var turned by rememberSaveable(at) { mutableIntStateOf(0) }
+    LaunchedEffect(list) {
+        while (turned < list.size) {
+            delay(if (turned == list.lastIndex) 900 else 350)
+            turned++
+        }
+    }
+    TileGrid(list) { i, one, modifier -> TurningTile(one, i < turned, modifier) { onOpen(one) } }
 }
 
 @Composable
@@ -389,3 +442,4 @@ private fun FoundDetails(find: Find, around: Around, open: (String) -> Unit) {
 
 private const val MOST_ROWS = 40
 private const val FEW_ROWS = 6
+private const val FEW_OUTINGS = 12

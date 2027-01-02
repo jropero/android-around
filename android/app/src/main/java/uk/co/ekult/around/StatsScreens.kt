@@ -102,22 +102,16 @@ fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels:
     }
 }
 
-/** The first page of the section. */
+/** The way to everything that was counted. */
 @Composable
-fun CollectionScreen(album: Album, onLast: (Haul) -> Unit, open: (String) -> Unit) = Page {
-    val reading by Collection.reading.collectAsStateWithLifecycle()
-    Title("collection")
-    if (reading > 0) Small("Reading $reading older scans. The numbers still grow.", Metro.Strong)
+fun HuntStatsScreen(album: Album, bar: @Composable () -> Unit, open: (String) -> Unit) = Page(bar) {
+    Title("stats")
+    ReadingNote()
     val rare = album.caught.count { it.grade >= Grade.RARE }
     Pair2(
         { Tile("types caught", "${album.caught.size}", it, detail = "of ${SPECIES.size}") },
         { Tile("rare or better", "$rare", it, Accent.VIOLET.color, detail = "of ${SPECIES.count { one -> one.grade >= Grade.RARE }}") },
     )
-    Heading("the hunt")
-    OpenRow("all types", listOf(Say("the tiles, with what is missing", quiet = true))) { open("all types") }
-    OpenRow("rarest finds", listOf(Say(album.caught.maxByOrNull { it.grade }?.let { "on a map, such as ${it.name}" } ?: "none yet", quiet = true))) { open("rarest finds") }
-    album.hauls.lastOrNull()?.let { last -> OpenRow("the last scan", listOf(Say("${last.whenText}, new: ${freshText(album.newIn(last.at))}", quiet = true))) { onLast(last) } }
-    Heading("what it all tells")
     OpenRow("all time", listOf(Say("totals, records, and what is still out there", quiet = true))) { open("all time") }
     OpenRow("what is around", listOf(Say("kinds of devices, and how well they hide", quiet = true))) { open("what is around") }
     OpenRow("makers", listOf(Say("whose devices you hear most", quiet = true))) { open("makers") }
@@ -128,9 +122,10 @@ fun CollectionScreen(album: Album, onLast: (Haul) -> Unit, open: (String) -> Uni
 
 /** The rare ones on one map. */
 @Composable
-fun RarestScreen(album: Album, onOpen: (Species) -> Unit) = Page {
+fun RareMapScreen(album: Album, bar: @Composable () -> Unit, onOpen: (Species) -> Unit) = Page(bar) {
     val hidden by Hide.on.collectAsStateWithLifecycle()
-    Title("rarest finds")
+    Title("map")
+    Small("The rarest things you found, and where your phone heard them.")
     val rare = remember(album) { album.caught.filter { it.grade >= Grade.RARE }.sortedByDescending { it.grade } }
     val perhaps = remember(album) { album.onlySeen.filter { it.grade >= Grade.RARE }.sortedByDescending { it.grade } }
     if (rare.isEmpty()) Body("Nothing rare yet that is certain.")

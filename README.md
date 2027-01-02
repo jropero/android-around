@@ -12,16 +12,16 @@ What your phone can hear around it, and you cannot: the Bluetooth devices and Wi
 - **Who can be recognised again**: devices that say their name or never change their address.
 - **Wi-Fi boxes**: protection, make and model, how many devices are connected, and a traffic light for how much of the time the channel is in use. A list of all of them, the most used first, with channel, width, how many others share it, possible speed and details of the protection.
 - **Radar**: every device with its name, and a list of them, the nearest first. A tap on the legend shows only tags, things carried, other things or the unknown. The access points of the Wi-Fi network in use are squares.
-- **10 minutes of listening**, also with the screen off. Afterwards it plays as a film of two minutes: how many of each kind were around, who came and who went, what was nearest, and what happened when. With the way you walked, and what went along with you.
+- **Listening on a walk**, also with the screen off, in scans of 10 minutes. Afterwards each plays as a film of two minutes: how many of each kind were around, who came and who went, what was nearest, and what happened when. With the way you walked, and what went along with you.
 - **Walks**: switch it on when you go out. It listens all the time while you move, rests when you sit down, and goes on by itself when you move again. Afterwards the whole walk plays as one film.
-- **A hunt**: a collection of almost 90 types of things, from common to legendary (a drone in flight, a forklift). With statistics of everything that was ever heard: kinds, makers, Wi-Fi, and the hours of the day. Each 10-minute scan gets a report with the rarest it heard, and what is new joins the collection, with the place where you heard it. How rare a type is was judged by hand.
+- **A hunt**, with its own section behind "hunting" (what was new on each walk, all findings, a map, statistics): a collection of almost 90 types of things, from common to legendary (a drone in flight, a forklift). With statistics of everything that was ever heard: kinds, makers, Wi-Fi, and the hours of the day. Each 10-minute scan gets a report with the rarest it heard, and what is new joins the collection, with the place where you heard it. How rare a type is was judged by hand.
 - **History**, if you switch it on: a scan of 30 seconds every 5 minutes in the background, and whole days to play and look back at. From the first page the last 10 minutes can also be played from those short scans, one after another, with the clock skipping the gaps.
 
 ## Privacy
 
 - It **only listens**: it never connects to a device and never joins a network.
 - **Nothing that was heard leaves the phone.** The internet permission is there for one thing: the map in the collection. Its server (OpenFreeMap) sees which area you look at, and your IP address. There is no map while names are hidden.
-- Nothing is saved unless you ask for 10 minutes or a walk, or switch on the history. That stays on the phone until you remove the app: it is not deleted by itself.
+- Nothing is saved unless you switch on a walk or the history. That stays on the phone until you remove the app: it is not deleted by itself.
 - The collection is kept until you erase it: types, totals and the places where your phone heard them, without names or addresses. It also keeps a small daily ledger of what the sensors and phone state said (screen, battery, network, location and Bluetooth state, light, movement: totals only).
 - The scans hold names and addresses of other people's things, and most of them also your position. Treat them with care, and mind the law where you live. Names can be hidden, to show the screen to others.
 

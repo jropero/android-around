@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role as SemanticsRole
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -227,6 +229,8 @@ class BarAction(
     @param:DrawableRes val icon: Int,
     val text: String,
     val enabled: Boolean = true,
+    /** In a bar that changes between pages: the page that is open. Null in the others. */
+    val chosen: Boolean? = null,
     val onClick: () -> Unit,
 )
 
@@ -246,12 +250,14 @@ fun AppBar(actions: List<BarAction>, onMore: (() -> Unit)? = null) {
 private fun BarButton(action: BarAction) {
     Column(
         Modifier.width(100.dp).alpha(if (action.enabled) 1f else 0.4f)
-            .tap(enabled = action.enabled, onClick = action.onClick),
+            .tap(enabled = action.enabled, role = if (action.chosen == null) SemanticsRole.Button else SemanticsRole.Tab, onClick = action.onClick)
+            .semantics { action.chosen?.let { selected = it } },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(Modifier.size(48.dp).border(2.dp, Metro.Ink, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(action.icon), contentDescription = null, tint = Metro.Ink)
+        val filled = action.chosen == true
+        Box(Modifier.size(48.dp).background(if (filled) Metro.Ink else Color.Transparent, CircleShape).border(2.dp, Metro.Ink, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(action.icon), contentDescription = null, tint = if (filled) Metro.Paper else Metro.Ink)
         }
         Text(action.text, fontSize = 16.sp, textAlign = TextAlign.Center)
     }
