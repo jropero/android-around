@@ -75,6 +75,9 @@ private const val STATS = "hunt stats"
 /** What the short scans found by themselves. */
 private const val DIARY = "by itself"
 private const val MEDALS = "medals"
+private const val BUSY = "busiest"
+/** Not a page: followed by the start of a scan and the step of it that the pages behind are about. */
+private const val STEP = VIA + "step "
 private const val ALL_TIME = "all time"
 private const val WHAT = "what is around"
 private const val MAKERS = "makers"
@@ -166,9 +169,10 @@ fun HomeScreen() {
         path.any { scanOf(it) != null } -> recorded ?: Around(recorded = true)
         else -> now
     }
-    var step by rememberSaveable(chosen?.at, lastKey) { mutableIntStateOf(0) }
+    val stepOf = path.lastOrNull { it.startsWith(STEP) }?.removePrefix(STEP)?.split(' ')
+    var step by rememberSaveable(chosen?.at, lastKey) { mutableIntStateOf(stepOf?.takeIf { it[0].toLongOrNull() == chosen?.at }?.get(1)?.toIntOrNull() ?: 0) }
     // Behind the page of the time, only about the moment chosen there.
-    val around = remember(whole, step, TIME in path, lastKey) { if (TIME in path || lastKey != null) whole.at(step) else whole }
+    val around = remember(whole, step, TIME in path || stepOf != null, lastKey) { if (TIME in path || stepOf != null || lastKey != null) whole.at(step) else whole }
     val done = finished(kept)
     val from = path.dropLast(1).lastOrNull { !it.startsWith(VIA) }?.let(::titleOf).orEmpty()
     // From one page of the hunt to another: they do not pile up, so the way back is always the first page.
@@ -186,9 +190,9 @@ fun HomeScreen() {
             page == TIME -> TimeScreen(
                 whole, chosen, finished(kept), step, { step = it },
                 // The same page about another scan.
-                { other -> path = path.map { if (it.startsWith(RECORDED)) RECORDED + other.at else it } }, { open("device $it") }, { open(if (it == Group.WIFI) WIFI else "group ${it.name}") }, { open(MOMENT) },
+                { other -> path = path.about(other.at) }, { open("device $it") }, { open(if (it == Group.WIFI) WIFI else "group ${it.name}") }, { open(MOMENT) },
                 // A walk goes on with its next scan.
-                onEnd = { chosen?.let { walks.after(it.at, done) }?.let { next -> path = path.map { if (it.startsWith(RECORDED)) RECORDED + next.at else it } } },
+                onEnd = { chosen?.let { walks.after(it.at, done) }?.let { next -> path = path.about(next.at) } },
             )
             page.startsWith(LAST) -> TimeScreen(
                 whole, null, emptyList(), step, { step = it }, {},
@@ -204,12 +208,20 @@ fun HomeScreen() {
                 if (around.sights.isNotEmpty()) OpenRow("radar", listOf(Say("${around.sights.size} devices at this moment"))) { open(RADAR) }
                 Found(around, open)
             }
-            page == RADAR -> RadarScreen(around, { open("router $it") }) { open("device $it") }
+            page == RADAR -> {
+                val at = chosen?.at?.takeIf { around.moment }
+                val crowd = at?.let { album.hauls.find { it.at == at } }?.crowd?.takeIf { it.step == step }
+                RadarScreen(
+                    around, (at?.let { it + Film.restAt(step).toLong() } ?: recent?.clock(Film.restAt(step))?.takeIf { lastKey != null })?.let { Kept(it, 0, 0).whenText },
+                    crowd?.place?.let { Mark(at, "${album.busiest.indexOfFirst { one -> one.at == at } + 1}", it) }, hidden, { open(TIME) }.takeIf { at != null && TIME !in path }, { open("router $it") },
+                ) { open("device $it") }
+            }
+            page == BUSY -> BusyScreen(album, finished(kept)) { at, crowd -> path = path + (VIA + at) + "$STEP$at ${crowd.step}" + RADAR }
             page == WIFI -> WifiScreen(around) { open("router $it") }
             // The same page, with the most used first: from the report.
             page == USE -> WifiScreen(around, usedFirst = true) { open("router $it") }
             page == SETTINGS -> SettingsScreen()
-            page == NEW -> NewScreen(album, walks, huntBar, { open(DIARY) }, { open(MEDALS) }, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
+            page == NEW -> NewScreen(album, walks, huntBar, { open(DIARY) }, { open(MEDALS) }, { open(BUSY) }, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
             page == FINDINGS -> FindingsScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
             page == MAP -> RareMapScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
             page == STATS -> HuntStatsScreen(album, huntBar, open)
@@ -268,6 +280,9 @@ private fun finished(kept: List<Kept>): List<Kept> {
     return if (until == null && walking == null) kept else kept.filter { it.at != Scanner.tapeAt }
 }
 
+/** The same pages about another scan. */
+private fun List<String>.about(at: Long) = map { page -> if (scanOf(page) == null) page else (if (page.startsWith(VIA)) VIA else RECORDED) + at }
+
 /** The start of the scan that the pages behind this one are about. */
 private fun scanOf(page: String) = listOf(RECORDED, VIA).firstNotNullOfOrNull { if (page.startsWith(it)) page.removePrefix(it).toLongOrNull() else null }
 
@@ -291,6 +306,7 @@ private fun titleOf(page: String) = if (page.startsWith("kind ")) Kind.valueOf(p
     MAP -> "map"
     STATS -> "stats"
     MOMENT -> "that moment"
+    BUSY -> "busiest moments"
     ALONG -> "went along with you"
     else -> page
 }

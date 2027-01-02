@@ -51,7 +51,7 @@ private const val MOVE_MS = 240
 /** From more than so many on, the dots of the street are smaller. */
 private const val PACKED = 150
 
-private enum class Dot(val label: String, val kinds: Set<Kind>) {
+internal enum class Dot(val label: String, val kinds: Set<Kind>) {
     TAGS("tags", setOf(Kind.LOST, Kind.FINDABLE)),
     PEOPLE("carried", setOf(Kind.APPLE, Kind.PHONE, Kind.AUDIO, Kind.WEARABLE)),
     FIXED("things", setOf(Kind.DRONE, Kind.COMPUTER, Kind.SCREEN, Kind.HOME, Kind.BEACON, Kind.INPUT, Kind.MACHINE)),
@@ -82,8 +82,12 @@ private class Move(val before: Map<String, Sight>, val now: List<Sight>, val fro
     val progress = Animatable(0f)
 }
 
+/** [moment]: when it was, if not now. [place]: where, if that is to be shown. */
 @Composable
-fun RadarScreen(around: Around, onRouter: (String) -> Unit, onOpen: (String) -> Unit) {
+fun RadarScreen(
+    around: Around, moment: String? = null, place: Mark? = null, hidden: Boolean = false, onPlay: (() -> Unit)? = null,
+    onRouter: (String) -> Unit, onOpen: (String) -> Unit,
+) {
     // Only these, in the radar and in the list; without a choice, all.
     var only by rememberSaveable { mutableStateOf<Dot?>(null) }
     val shown = remember(around.sights, only) { around.sights.filter { only == null || Dot.of(it) == only } }
@@ -97,7 +101,23 @@ fun RadarScreen(around: Around, onRouter: (String) -> Unit, onOpen: (String) -> 
         shown.mapNotNull { sight -> around.rare[sight.id]?.let { sight to it } }.sortedWith(compareBy({ -it.second.grade.ordinal }, { -it.first.level }, { it.first.id }))
     }
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp)) {
-        item { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { Title("radar"); Radar(around, shown, own, boxes, street == true, { street = it }, only, { only = it }, onRouter, onOpen) } }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Title("radar")
+                moment?.let { Small("$it, ${around.sights.size} devices", Metro.Ink) }
+                Radar(around, shown, own, boxes, street == true, { street = it }, only, { only = it }, onRouter, onOpen)
+                if (onPlay != null) OpenRow("play this scan", listOf(Say("from this moment on", quiet = true)), onClick = onPlay)
+            }
+        }
+        // Before the lists: with hundreds of devices nobody would find it at the end.
+        if (place != null) {
+            item(key = "map") {
+                Column(Modifier.padding(top = 18.dp), Arrangement.spacedBy(12.dp)) {
+                    Heading("where it was")
+                    PlacesMap(listOf(place), place.key, hidden, "Where your phone was.")
+                }
+            }
+        }
         // Also those that the radar does not show now, as they are not among the nearest.
         if (rare.isNotEmpty()) {
             item { Box(Modifier.padding(top = 18.dp)) { Heading("not so common") } }

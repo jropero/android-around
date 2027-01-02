@@ -143,7 +143,7 @@ fun ReadingNote() {
 
 /** The rank and what to look for, and what was found for the first time, walk by walk. */
 @Composable
-fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDiary: () -> Unit, onMedals: () -> Unit, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
+fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDiary: () -> Unit, onMedals: () -> Unit, onBusy: () -> Unit, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
     Title("new")
     ReadingNote()
     val outings = remember(album, walks) { outingsOf(album, walks) }
@@ -152,6 +152,7 @@ fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDi
     val medals = remember(album, outings) { medalsOf(album, outings, System.currentTimeMillis()) }
     val last = medals.filter { it.at != null }.maxByOrNull { it.at!! }
     OpenRow("medals: ${medals.count { it.at != null }} of ${medals.size}", listOf(Say(last?.let { "the last one: ${it.name}" } ?: "the first one is waiting", quiet = true)), onClick = onMedals)
+    BusyRow(album, onBusy)
     WantedBlock(album, onType)
     Heading("first finds")
     if (outings.isEmpty()) {
@@ -345,7 +346,7 @@ fun AllTimeScreen(album: Album) = Page {
     }
 
     Heading("records")
-    hauls.filter { it.most != null }.maxByOrNull { it.most!! }?.let { Record("most at once: ${it.most} addresses", it) }
+    album.busiest.firstOrNull()?.let { Record("most at once: ${it.crowd!!.devices} devices", it) }
     hauls.maxByOrNull { it.points }?.let { Record("most access points: ${it.points}", it) }
     hauls.maxByOrNull { album.newIn(it.at).size }?.let { Record("most new types: ${album.newIn(it.at).size}", it) }
     val walks by Walks.all.collectAsStateWithLifecycle()

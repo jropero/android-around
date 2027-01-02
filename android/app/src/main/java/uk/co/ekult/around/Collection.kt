@@ -24,6 +24,8 @@ class Haul(
     val most: Int?, val finds: List<Catch>,
     /** Not [RULES] when it is missing: what equals the usual value is not written, so old ones would pass for new. */
     val rules: Int = 1, val tally: Tally? = null, val ledger: Ledger = Ledger(),
+    /** Null: not looked for yet. */
+    val crowd: Crowd? = null,
 ) {
     val whenText get() = Kept(at, length, addresses).whenText
 }
@@ -34,13 +36,14 @@ class Saving(val since: Long = 0, val hauls: List<Haul> = emptyList(), val days:
 
 fun catchesOf(around: Around) = around.finds.map { Catch(it.species.id, it.sure, it.sights.size + it.points.size, it.place) }
 
-fun haulOf(at: Long, around: Around, tally: Tally? = null, ledger: Ledger = Ledger()) = Haul(
+fun haulOf(at: Long, around: Around, tally: Tally? = null, ledger: Ledger = Ledger(), crowd: Crowd? = null) = Haul(
     at, around.at, around.route?.pace?.walked ?: 0, around.route?.pace?.rode ?: 0, around.sights.size, around.points.size, mostAtOnce(around.sights)?.second,
-    catchesOf(around), RULES, tally = tally, ledger = ledger,
+    catchesOf(around), RULES, tally = tally, ledger = ledger, crowd = crowd,
 )
 
 private fun withLedger(day: DayTally, ledger: Ledger) = DayTally(day.day, day.scans, day.sum, day.hours, day.finds, ledger, day.rules)
-private fun withLedger(haul: Haul, ledger: Ledger) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, ledger)
+private fun withLedger(haul: Haul, ledger: Ledger) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, ledger, haul.crowd)
+private fun withCrowd(haul: Haul, crowd: Crowd) = Haul(haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most, haul.finds, haul.rules, haul.tally, haul.ledger, crowd)
 
 /** The step with the most of them, and how many. */
 fun mostAtOnce(sights: List<Sight>): Pair<Int, Int>? {
@@ -57,6 +60,8 @@ class Meeting(val at: Long, val sure: Boolean, val count: Int, val place: Place?
 /** Everything that was ever found. All of it is worked out from the scans, so that nothing can be counted twice. */
 class Album(hauls: List<Haul>, val days: List<DayTally> = emptyList()) {
     val hauls = hauls.sortedBy { it.at }
+    /** Those whose fullest moment is known, the fullest first. */
+    val busiest = hauls.filter { (it.crowd?.devices ?: 0) > 0 }.sortedWith(compareBy({ -it.crowd!!.devices }, { it.at }))
     private val meetings: Map<String, List<Meeting>> = buildList {
         hauls.forEach { haul -> haul.finds.forEach { add(it.id to Meeting(haul.at, it.sure, it.count, it.place, short = false, scans = 1)) } }
         days.forEach { day -> day.finds.forEach { (id, it) -> add(id to Meeting(it.at, it.sure, it.count, it.place, short = true, scans = it.scans)) } }
@@ -156,7 +161,7 @@ object Collection {
         val old = load(context)
         if (recording.at < old.since) return emptyList()
         val ledger = Recordings.logText(context, recording.at)?.let { ledgerOf(it.lineSequence()) } ?: Ledger(scans = 1)
-        runCatching { save(context, Saving(old.since, old.hauls.filter { it.at != recording.at } + haulOf(recording.at, around, tally, ledger), old.days, old.shortUntil)) }
+        runCatching { save(context, Saving(old.since, old.hauls.filter { it.at != recording.at } + haulOf(recording.at, around, tally, ledger, crowdOf(around, recording.fixes)), old.days, old.shortUntil)) }
             .onFailure { Log.w("Around", "the collection was not saved", it) }
         return state.value.newIn(recording.at)
     }
@@ -169,6 +174,13 @@ object Collection {
         if (new.isEmpty()) return
         runCatching { save(context, Saving(old.since, old.hauls, new.fold(old.days) { days, one -> days.with(one) }, new.maxOf { it.at })) }
             .onFailure { Log.w("Around", "the collection was not saved", it) }
+    }
+
+    @Synchronized
+    private fun addCrowds(context: Context, crowds: Map<Long, Crowd>) {
+        val old = load(context)
+        runCatching { save(context, Saving(old.since, old.hauls.map { haul -> crowds[haul.at]?.let { withCrowd(haul, it) } ?: haul }, old.days, old.shortUntil)) }
+            .onFailure { Log.w("Around", "the busiest moments were not saved", it) }
     }
 
     private val filling = Mutex()
@@ -211,6 +223,12 @@ object Collection {
                 }
                 left.value--
             }
+            // Those that came in before their fullest moment was looked for.
+            val there = kept.mapTo(HashSet()) { it.at }
+            val crowds = load(context).hauls.filter { it.crowd == null && it.at in there && it.at != Scanner.tapeAt }.associate { haul ->
+                haul.at to (Recordings.read(context, haul.at, log = false)?.let { crowdOf(Scanner.explain(context, it, hide = false), it.fixes) } ?: Crowd(0, 0))
+            }
+            if (crowds.isNotEmpty()) addCrowds(context, crowds)
             short.chunked(40).forEach { some ->
                 addShort(context, some.mapNotNull { snap ->
                     History.read(context, snap.at, log = false)?.let { recording ->
@@ -228,6 +246,7 @@ object Collection {
     /** The types that no scan placed, by the start of the scan that heard them. */
     fun withoutPlace(): Map<Long, List<String>> = state.value.let { album ->
         (album.hauls.flatMap { haul -> haul.finds.filter { it.place == null }.map { haul.at to it.id } } +
+            album.busiest.filter { it.crowd!!.place == null }.map { it.at to Crowd.ID } +
             album.days.flatMap { day -> day.finds.filter { it.value.place == null }.map { (id, one) -> one.at to id } }).groupBy({ it.first }, { it.second })
     }
 
@@ -240,6 +259,7 @@ object Collection {
             Haul(
                 haul.at, haul.length, haul.walked, haul.rode, haul.addresses, haul.points, haul.most,
                 haul.finds.map { if (it.place == null && it.id in mine) Catch(it.id, it.sure, it.count, mine[it.id]) else it }, haul.rules, haul.tally, haul.ledger,
+                haul.crowd?.let { if (it.place == null && Crowd.ID in mine) it.at(mine[Crowd.ID]) else it },
             )
         }
         val days = old.days.map { day ->

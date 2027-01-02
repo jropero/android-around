@@ -112,6 +112,7 @@ fun HuntStatsScreen(album: Album, bar: @Composable () -> Unit, open: (String) ->
         { Tile("types caught", "${album.caught.size}", it, detail = "of ${SPECIES.size}") },
         { Tile("rare or better", "$rare", it, Accent.VIOLET.color, detail = "of ${SPECIES.count { one -> one.grade >= Grade.RARE }}") },
     )
+    BusyRow(album) { open("busiest") }
     OpenRow("all time", listOf(Say("totals, records, and what is still out there", quiet = true))) { open("all time") }
     OpenRow("what is around", listOf(Say("kinds of devices, and how well they hide", quiet = true))) { open("what is around") }
     OpenRow("makers", listOf(Say("whose devices you hear most", quiet = true))) { open("makers") }

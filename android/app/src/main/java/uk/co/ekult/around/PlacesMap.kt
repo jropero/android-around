@@ -61,7 +61,7 @@ data class Mark(val key: Long, val label: String, val place: Place) {
 
 /** Where something was found; the one with the key [chosen] is red and in the middle. Without it, all are in view. The only part of the app that uses the internet. */
 @Composable
-fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean, about: String = "Where your phone heard it best: the thing itself can be tens of metres away.") = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (hidden) return@Column Small("The map is hidden, because names are hidden.")
     if (marks.isEmpty()) return@Column Small("No position was known when it was heard, so there is no map.")
     var failed by remember { mutableStateOf(false) }
@@ -69,7 +69,7 @@ fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean) = Column(vertic
     if (failed) Small("The map could not be loaded. It needs the internet.", Metro.Strong)
     if (chosen != null && marks.none { it.key == chosen }) Small("The chosen scan has no position.")
     if (marks.any { it.place.about }) Small("~: GPS did not know it then. Worked out from the Wi-Fi around, which your own scans know from other times, or from where you were before and after. Within about $ABOUT_METRES m.")
-    Small("Where your phone heard it best: the thing itself can be tens of metres away. Map © OpenStreetMap contributors, by OpenFreeMap.")
+    Small("$about Map © OpenStreetMap contributors, by OpenFreeMap.")
 }
 
 @SuppressLint("ClickableViewAccessibility") // the listener only claims the gesture

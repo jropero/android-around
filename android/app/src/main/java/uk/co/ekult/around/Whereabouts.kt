@@ -121,6 +121,7 @@ object Whereabouts {
             if (around != null) {
                 val levels = around.sights.associate { it.id to it.levels } + around.points.associate { it.bssid to it.levels }
                 ids.mapNotNull { id ->
+                    if (id == Crowd.ID) return@mapNotNull new.placeIn(scan, Crowd.levelsAt(crowdOf(around, emptyList()).step))?.let { id to it }
                     val find = around.finds.find { it.species.id == id } ?: return@mapNotNull null
                     val best = (find.sights + find.points).mapNotNull(levels::get).maxByOrNull { all -> all.filter { it != 0 }.maxOrNull() ?: Int.MIN_VALUE }
                     new.placeIn(scan, best.orEmpty())?.let { id to it }
