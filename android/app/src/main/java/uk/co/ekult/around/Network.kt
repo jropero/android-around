@@ -45,6 +45,9 @@ fun guardOf(capabilities: String): Guard = when {
     else -> Guard.OPEN
 }
 
+/** Anybody can join. Whether a page asks for something after that cannot be heard. */
+val Point.isOpen get() = guardOf(capabilities).let { it == Guard.OPEN || it == Guard.OPEN_ENCRYPTED }
+
 /** What the box tells about itself to help with pairing (WPS). */
 data class Box(val maker: String?, val model: String?, val number: String?, val name: String?) {
     /** Many leave the fields filled with nothing useful. */

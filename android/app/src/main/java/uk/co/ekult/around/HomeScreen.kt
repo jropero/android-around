@@ -77,6 +77,7 @@ private const val DIARY = "by itself"
 private const val MEDALS = "medals"
 private const val BUSY = "busiest"
 private const val NAMES = "network names"
+private const val OPEN_WIFI = "open Wi-Fi"
 /** With a name behind it. */
 private const val NETWORK = "network "
 /** Not a page: followed by the start of a scan and the step of it that the pages behind are about. */
@@ -222,7 +223,8 @@ fun HomeScreen() {
                 ) { open("device $it") }
             }
             page == BUSY -> BusyScreen(album, finished(kept)) { at, crowd -> path = path + (VIA + at) + "$STEP$at ${crowd.step}" + RADAR }
-            page == NAMES -> NamesScreen(now) { open(NETWORK + it) }
+            page == NAMES -> NamesScreen(now, { open(OPEN_WIFI) }) { open(NETWORK + it) }
+            page == OPEN_WIFI -> OpenWifiScreen(now) { open(NETWORK + it) }
             page.startsWith(NETWORK) -> NamePage(page.removePrefix(NETWORK), now, from, back)
             page == WIFI -> WifiScreen(around) { open("router $it") }
             // The same page, with the most used first: from the report.
@@ -230,7 +232,7 @@ fun HomeScreen() {
             page == SETTINGS -> SettingsScreen()
             page == NEW -> NewScreen(album, walks, huntBar, { open(DIARY) }, { open(MEDALS) }, { open(BUSY) }, { open(NAMES) }, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
             page == FINDINGS -> FindingsScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
-            page == MAP -> RareMapScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
+            page == MAP -> RareMapScreen(album, huntBar, { open(OPEN_WIFI) }) { open(SPECIES_PAGE + it.id) }
             page == STATS -> HuntStatsScreen(album, huntBar, open)
             page == DIARY -> DiaryScreen(album, days, { open(DAYS) }, { open(RECORDED + it) }) { open(SPECIES_PAGE + it.id) }
             page == MEDALS -> MedalsScreen(album, walks)

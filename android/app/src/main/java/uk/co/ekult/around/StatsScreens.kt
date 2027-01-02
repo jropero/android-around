@@ -124,9 +124,10 @@ fun HuntStatsScreen(album: Album, bar: @Composable () -> Unit, open: (String) ->
 
 /** The rare ones on one map. */
 @Composable
-fun RareMapScreen(album: Album, bar: @Composable () -> Unit, onOpen: (Species) -> Unit) = Page(bar) {
+fun RareMapScreen(album: Album, bar: @Composable () -> Unit, onOpenWifi: () -> Unit, onOpen: (Species) -> Unit) = Page(bar) {
     val hidden by Hide.on.collectAsStateWithLifecycle()
     Title("map")
+    OpenWifiRow(onOpenWifi)
     Small("The rarest things you found, and where your phone heard them.")
     val rare = remember(album) { album.caught.filter { it.grade >= Grade.RARE }.sortedByDescending { it.grade } }
     val perhaps = remember(album) { album.onlySeen.filter { it.grade >= Grade.RARE }.sortedByDescending { it.grade } }

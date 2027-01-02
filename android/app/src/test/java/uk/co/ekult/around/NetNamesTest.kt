@@ -83,6 +83,15 @@ class NetNamesTest {
         assertEquals(listOf(200L, 300L), called.spots.map { it.at })
     }
 
+    @Test fun onlyWhereItIsOpen() {
+        fun point(name: String, bssid: String, guard: String) = Point(name, bssid, -60, 5180, 6, guard, levels = listOf(-60))
+        fun at(lat: Double) = listOf(Fix(5_000, lat, 7.0, 8f))
+        val book = NameBook().with(100, listOf(point("Oak Guests", "00:11:22:33:44:50", "[WPA2-PSK]"), point("Villa Mara", "00:11:22:33:55:50", "[WPA2-PSK]")), short = true, fixes = at(10.0))
+            .with(200, listOf(point("Oak Guests", "00:11:22:33:66:50", "[ESS]"), point("HP-Print-42-ENVY", "00:11:22:33:77:50", "[ESS]")), short = true, fixes = at(10.1))
+        assertEquals(listOf("Oak Guests"), book.open.map { it.name })
+        assertEquals(listOf(200L), book.open.single().called.spots.filter { it.open }.map { it.at })
+    }
+
     @Test fun aScanThatStillGrowsIsReadAgain() {
         val growing = NameBook().with(100, points("Villa Mara"), short = false, over = false)
         val done = growing.with(100, points("Villa Mara", "Kiosk Mara"), short = false)

@@ -48,11 +48,54 @@ fun NamesRow(onClick: () -> Unit) {
     OpenRow("network names", listOf(Say(if (hidden || last == null) "what people call their Wi-Fi" else "${book.chosen.size}, the last new one: ${last.name}", quiet = true)), onClick = onClick)
 }
 
+/** The way to the map of the open ones. */
+@Composable
+fun OpenWifiRow(onClick: () -> Unit) {
+    val book by NetNames.book.collectAsStateWithLifecycle()
+    OpenRow("open Wi-Fi", listOf(Say("${book.open.size} without a password, on a map", quiet = true)), onClick = onClick)
+}
+
+/** Networks without a password: those in the air now, and all on a map. */
+@Composable
+fun OpenWifiScreen(now: Around, onOpen: (String) -> Unit) = Page {
+    val book by NetNames.book.collectAsStateWithLifecycle()
+    val hidden by Hide.on.collectAsStateWithLifecycle()
+    Title("open Wi-Fi")
+    if (hidden) {
+        Body("Names are hidden now. The menu of the first page shows them again.")
+        return@Page
+    }
+    Small("Anybody can join these without a password. Many then show a page with conditions or a login: that cannot be heard. Others near can read what an app does not encrypt itself.")
+    val near = remember(now.points) { now.points.filter { it.isOpen && nameKindOf(nameIn(it)) != NameKind.FACTORY }.groupBy(::nameIn).filterKeys { it.isNotEmpty() }.mapValues { one -> one.value.maxOf { it.level } }.toList().sortedByDescending { it.second } }
+    Heading("in the air now")
+    if (near.isEmpty()) Small("None.")
+    near.forEach { (name, level) -> NameLine(name, nameKindOf(name), "$level dBm", nearness(level)) { onOpen(name) } }
+    Heading("where")
+    val spots = remember(book) { book.open.flatMap { one -> one.called.spots.filter { it.open }.map { one to it.place } } }
+    val marks = remember(spots) { spots.mapIndexed { i, (_, place) -> Mark(i.toLong(), "", place) } }
+    var under by remember(spots) { mutableStateOf<List<Long>?>(null) }
+    if (marks.isEmpty()) Small("GPS did not know the place of any yet.")
+    else PlacesMap(marks, null, hidden) { under = it }
+    val there = under?.mapNotNull { spots.getOrNull(it.toInt())?.first }?.distinctBy { it.name }
+    if (there.isNullOrEmpty()) Small(if (there == null) "Tap a dot to see what is there. Zoom in where they are close together." else "Nothing there.", Metro.Strong)
+    else Column {
+        Heading(if (there.size == 1) "there" else "there: ${there.size}")
+        there.forEach { one -> NameLine(one.name, one.kind, shortDay(one), one.called.details) { onOpen(one.name) } }
+    }
+    Column {
+        Heading("all ${book.open.size}")
+        book.open.forEach { one ->
+            val places = one.called.spots.count { it.open }
+            NameLine(one.name, one.kind, shortDay(one), if (places == 0) "no position" else if (places == 1) "" else "$places places") { onOpen(one.name) }
+        }
+    }
+}
+
 private enum class Order(val label: String) { NEWEST("newest first"), LETTER("A to Z"), COUNTRY("by country"), BRAND("by brand") }
 
 /** What people call their networks: those in the air now, and all, the newest first, from A to Z, by country or by brand. [around]: as it is now. */
 @Composable
-fun NamesScreen(around: Around, onOpen: (String) -> Unit) {
+fun NamesScreen(around: Around, onMap: () -> Unit, onOpen: (String) -> Unit) {
     val book by NetNames.book.collectAsStateWithLifecycle()
     val reading by NetNames.reading.collectAsStateWithLifecycle()
     val hidden by Hide.on.collectAsStateWithLifecycle()
@@ -87,6 +130,7 @@ fun NamesScreen(around: Around, onOpen: (String) -> Unit) {
                 Title("network names")
                 if (reading > 1) Small("Reading $reading older scans. The list still grows.", Metro.Strong)
                 Small("Names that somebody chose, ${book.chosen.size} until now. ${book.names.size - book.chosen.size} that came with the box are left out. In colour: perhaps a joke.")
+                OpenWifiRow(onMap)
                 Column {
                     Order.entries.forEach { one -> RadioRow(one.label, order == one) { order = one } }
                 }
@@ -198,12 +242,16 @@ fun NamePage(name: String, now: Around, from: String, onBack: () -> Unit) {
             Small("First heard on ${Kept(called.first, 0, 0).whenText}, last on ${Kept(called.last, 0, 0).whenText}, in ${if (called.scans == 1) "1 scan" else "${called.scans} scans"}.")
             called.brand?.let { SearchBlock("$it Wi-Fi") }
             Heading("where")
-            val spots = called.spots.ifEmpty { listOfNotNull(best?.let { scan -> scan.place?.let { HeardAt(scan.at, called.level, it) } }) }
-            PlacesMap(spots.mapIndexed { i, one -> Mark(one.at, "${i + 1}", one.place) }, null, hidden)
+            val about = best?.takeIf { called.spots.isEmpty() }?.let { scan -> scan.place?.let { HeardAt(scan.at, called.level, it) } }
+            val spots = called.spots.ifEmpty { listOfNotNull(about) }
+            if (about != null) Body("Not its exact place: GPS did not know it when this was heard. This is the closest that is known, within about ${about.place.accuracy} m.", warning = true)
+            // No map without any place (the user's wish).
+            if (spots.isEmpty()) Small("GPS did not know the place when it was heard.")
+            else PlacesMap(spots.mapIndexed { i, one -> Mark(one.at, "${i + 1}", one.place) }, null, hidden)
             spots.forEachIndexed { i, one ->
                 Column {
                     Body("${i + 1}: ${Kept(one.at, 0, 0).whenText}")
-                    Small("${if (one.place.about) "about " else ""}${one.place.text}, within ${one.place.accuracy} m, heard with ${one.level} dBm")
+                    Small("${if (one.place.about) "about " else ""}${one.place.text}, within ${one.place.accuracy} m, heard with ${one.level} dBm${if (one.open) ", without a password" else ""}")
                 }
             }
             if (spots.size > 1) Small("Places at least $SAME_PLACE_METRES m apart, where it was heard best first. The same name can belong to others.")

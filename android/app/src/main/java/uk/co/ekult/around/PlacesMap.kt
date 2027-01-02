@@ -11,15 +11,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
+import kotlin.math.hypot
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -59,13 +62,13 @@ data class Mark(val key: Long, val label: String, val place: Place) {
     val text get() = if (place.about) "~$label" else label
 }
 
-/** Where something was found; the one with the key [chosen] is red and in the middle. Without it, all are in view. The only part of the app that uses the internet. */
+/** [onTap]: for many marks, as small dots: it gets the keys of those under the finger, the nearest first. Where something was found; the one with the key [chosen] is red and in the middle. Without it, all are in view. The only part of the app that uses the internet. */
 @Composable
-fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean, about: String = "Where your phone heard it best: the thing itself can be tens of metres away.") = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean, about: String = "Where your phone heard it best: the thing itself can be tens of metres away.", onTap: ((List<Long>) -> Unit)? = null) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     if (hidden) return@Column Small("The map is hidden, because names are hidden.")
     if (marks.isEmpty()) return@Column Small("No position was known when it was heard, so there is no map.")
     var failed by remember { mutableStateOf(false) }
-    Map(marks, chosen, Modifier.fillMaxWidth().height(320.dp)) { failed = it }
+    Map(marks, chosen, Modifier.fillMaxWidth().height(if (onTap == null) 320.dp else 420.dp), onTap) { failed = it }
     if (failed) Small("The map could not be loaded. It needs the internet.", Metro.Strong)
     if (chosen != null && marks.none { it.key == chosen }) Small("The chosen scan has no position.")
     if (marks.any { it.place.about }) Small("~: GPS did not know it then. Worked out from the Wi-Fi around, which your own scans know from other times, or from where you were before and after. Within about $ABOUT_METRES m.")
@@ -74,7 +77,7 @@ fun PlacesMap(marks: List<Mark>, chosen: Long?, hidden: Boolean, about: String =
 
 @SuppressLint("ClickableViewAccessibility") // the listener only claims the gesture
 @Composable
-private fun Map(marks: List<Mark>, chosen: Long?, modifier: Modifier, onFailed: (Boolean) -> Unit) {
+private fun Map(marks: List<Mark>, chosen: Long?, modifier: Modifier, onTap: ((List<Long>) -> Unit)?, onFailed: (Boolean) -> Unit) {
     val context = LocalContext.current
     val view = remember {
         MapLibre.getInstance(context)
@@ -115,7 +118,7 @@ private fun Map(marks: List<Mark>, chosen: Long?, modifier: Modifier, onFailed: 
         view.addOnDidFailLoadingMapListener { onFailed(true) }
         view.getMapAsync { map ->
             map.setStyle(STYLE_URL) { style ->
-                addLayers(style)
+                addLayers(style, if (onTap == null) 13f else 7f)
                 onFailed(false)
                 ready = map to style
             }
@@ -126,6 +129,22 @@ private fun Map(marks: List<Mark>, chosen: Long?, modifier: Modifier, onFailed: 
             stop()
             view.onDestroy()
         }
+    }
+    val tapped by rememberUpdatedState(onTap)
+    val shown by rememberUpdatedState(marks)
+    val finger = with(LocalDensity.current) { 24.dp.toPx() }
+    DisposableEffect(ready) {
+        val map = ready?.first
+        val listener = MapLibreMap.OnMapClickListener { where ->
+            val at = map!!.projection.toScreenLocation(where)
+            tapped?.invoke(
+                shown.map { mark -> mark.key to map.projection.toScreenLocation(LatLng(mark.place.lat, mark.place.lon)).let { hypot(it.x - at.x, it.y - at.y) } }
+                    .filter { it.second <= finger }.sortedBy { it.second }.map { it.first },
+            )
+            tapped != null
+        }
+        map?.addOnMapClickListener(listener)
+        onDispose { map?.removeOnMapClickListener(listener) }
     }
     LaunchedEffect(ready, marks, chosen) {
         val (map, style) = ready ?: return@LaunchedEffect
@@ -147,9 +166,9 @@ private fun Map(marks: List<Mark>, chosen: Long?, modifier: Modifier, onFailed: 
     AndroidView({ view }, modifier)
 }
 
-private fun addLayers(style: Style) = listOf("others" to BLUE, "chosen" to RED).forEach { (name, color) ->
+private fun addLayers(style: Style, radius: Float) = listOf("others" to BLUE, "chosen" to RED).forEach { (name, color) ->
     style.addSource(GeoJsonSource(name))
-    style.addLayer(CircleLayer(name, name).withProperties(circleColor(color), circleRadius(13f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)))
+    style.addLayer(CircleLayer(name, name).withProperties(circleColor(color), circleRadius(radius), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)))
     style.addLayer(
         SymbolLayer("$name-labels", name)
             .withProperties(textField(get("label")), textFont(arrayOf("Noto Sans Regular")), textSize(15f), textColor("#FFFFFF"), textAllowOverlap(true)),

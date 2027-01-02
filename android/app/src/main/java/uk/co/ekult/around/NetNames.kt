@@ -89,9 +89,9 @@ fun nameKindOf(name: String): NameKind {
     return if (spoken >= 4 && !FIRM.containsMatchIn(core) || Regex("[a-zà-ÿ][!?]").containsMatchIn(said) || symbols) NameKind.PLAYFUL else NameKind.OWN
 }
 
-/** Where a name was heard best in the scan that began at [at]. */
+/** Where a name was heard best in the scan that began at [at]. [open]: there it had no password, as others may use the same name with one. */
 @Serializable
-class HeardAt(@SerialName("t") val at: Long, @SerialName("v") val level: Int, @SerialName("p") val place: Place)
+class HeardAt(@SerialName("t") val at: Long, @SerialName("v") val level: Int, @SerialName("p") val place: Place, @SerialName("o") val open: Boolean = false)
 
 /** Closer together they are one place. */
 const val SAME_PLACE_METRES = 150
@@ -99,24 +99,25 @@ private const val MOST_SPOTS = 12
 
 /** The strongest first, each at another place. */
 private fun List<HeardAt>.apart(): List<HeardAt> = sortedByDescending { it.level }.fold(emptyList<HeardAt>()) { all, one ->
-    if (all.any { metres(it.place.lat, it.place.lon, one.place.lat, one.place.lon) < SAME_PLACE_METRES }) all else all + one
+    if (all.any { it.open == one.open && metres(it.place.lat, it.place.lon, one.place.lat, one.place.lon) < SAME_PLACE_METRES }) all else all + one
 }.take(MOST_SPOTS)
 
 /**
  * [scans]: in how many it was heard. [countries]: the codes its boxes are set to, none if they do not say. [wave]: the newest Wi-Fi.
- * [best]: the scan that heard it best, with [level]. [spots]: only where GPS knew the place.
+ * [best]: the scan that heard it best, with [level]. [open]: somewhere it has no password. [spots]: only where GPS knew the place.
  */
 @Serializable
 class Called(
     @SerialName("f") val first: Long, @SerialName("l") val last: Long, @SerialName("n") val scans: Int, @SerialName("c") val countries: Set<String> = emptySet(),
     @SerialName("w") val wave: Int? = null, @SerialName("m") val brand: String? = null,
     @SerialName("t") val best: Long = first, @SerialName("v") val level: Int = -200, @SerialName("p") val spots: List<HeardAt> = emptyList(),
+    @SerialName("o") val open: Boolean = false,
 ) {
     fun and(o: Called) = Called(
         minOf(first, o.first), maxOf(last, o.last), if (last == o.last) maxOf(scans, o.scans) else scans + o.scans, countries + o.countries,
         listOfNotNull(wave, o.wave).maxOrNull(), brand ?: o.brand, if (o.level > level) o.best else best, maxOf(level, o.level),
         // A scan that still grew may know it better now.
-        (spots.filter { it.at != o.best } + o.spots).apart(),
+        (spots.filter { it.at != o.best } + o.spots).apart(), open || o.open,
     )
 
     val market get() = marketOf(brand)
@@ -125,8 +126,8 @@ class Called(
     val details get() = listOfNotNull(wave?.let { "Wi-Fi $it" }, brand).joinToString(" · ")
 }
 
-/** Raise it when something new is kept of a name: then all is read again. 2: countries, 5: Wi-Fi and brand, 6: places. */
-private const val BOOK = 6
+/** Raise it when something new is kept of a name: then all is read again. 2: countries, 5: Wi-Fi and brand, 7: places, and whether open. */
+private const val BOOK = 7
 
 class Named(val name: String, val kind: NameKind, val called: Called)
 
@@ -160,8 +161,11 @@ class NameBook(val shortUpTo: Long = 0, val longUpTo: Long = 0, val names: Map<S
         val new = HashMap(names)
         points.groupBy(::nameIn).forEach { (name, own) ->
             if (name.isNotEmpty()) {
-                val strongest = own.maxBy { it.level }
-                val now = Called(at, at, 1, own.mapNotNullTo(LinkedHashSet(), ::countryOf), own.mapNotNull { it.generation }.maxOrNull(), brandOf(own, card), at, strongest.level, listOfNotNull(placeOf(strongest.levels, fixes)?.let { HeardAt(at, strongest.level, it) }))
+                val spots = own.groupBy { it.isOpen }.mapNotNull { (open, same) ->
+                    val strongest = same.maxBy { it.level }
+                    placeOf(strongest.levels, fixes)?.let { HeardAt(at, strongest.level, it, open) }
+                }
+                val now = Called(at, at, 1, own.mapNotNullTo(LinkedHashSet(), ::countryOf), own.mapNotNull { it.generation }.maxOrNull(), brandOf(own, card), at, own.maxOf { it.level }, spots, own.any { it.isOpen })
                 new[name] = new[name]?.and(now) ?: now
             }
         }
@@ -173,6 +177,9 @@ class NameBook(val shortUpTo: Long = 0, val longUpTo: Long = 0, val names: Map<S
         names.map { (name, called) -> Named(name, nameKindOf(name), called) }.filter { it.kind != NameKind.FACTORY }
             .sortedWith(compareBy({ -it.called.first }, { it.name.lowercase() }))
     }
+
+    /** Of those, from A to Z, the ones that anybody can join: without printers, cameras and the like that wait to be set up. */
+    val open: List<Named> by lazy { byLetter(chosen.filter { it.called.open }).flatMap { it.second } }
 }
 
 fun nameIn(point: Point) = point.ssid.trim('\u0000', ' ')
