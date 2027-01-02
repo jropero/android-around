@@ -26,9 +26,9 @@ data class Haul(
     val whenText get() = whenText(at)
 }
 
-/** [shortUntil]: the last short scan that is in [days]. */
+/** [shortUntil]: the last short scan that is in [days]; [openUntil]: the last file of [OpenTape]. */
 @Serializable
-data class Saving(val since: Long = 0, val hauls: List<Haul> = emptyList(), val days: List<DayTally> = emptyList(), val shortUntil: Long = 0)
+data class Saving(val since: Long = 0, val hauls: List<Haul> = emptyList(), val days: List<DayTally> = emptyList(), val shortUntil: Long = 0, val openUntil: Long = 0)
 
 fun catchesOf(around: Around) = around.finds.map { Catch(it.species.id, it.sure, it.sights.size + it.points.size, it.place) }
 
@@ -154,6 +154,26 @@ object Collection {
     }
 
     @Synchronized
+    private fun addOpen(context: Context, upTo: Long, shorts: List<Short>) {
+        val old = load(context)
+        if (upTo > old.openUntil) save(context, old.copy(days = shorts.fold(old.days) { days, one -> days.with(one) }, openUntil = upTo))
+    }
+
+    /** All that was found while the app was open, and what it counts as in the averages. Empty if nothing was heard. */
+    private suspend fun shortsOf(context: Context, at: Long): List<Short> {
+        val text = OpenTape.logText(context, at) ?: return emptyList()
+        val whole = openScanOf(at, text.lineSequence())
+        if (whole.heard.isEmpty() && whole.points.isEmpty()) return emptyList()
+        val lightest = ledgerOf(text.lineSequence().filter { it.startsWith("i\t") }).lightMax
+        return shortsIn(text.lineSequence()).map { from ->
+            val around = Scanner.explain(context, openScanOf(at, text.lineSequence(), from, from + SNAP_MS), hide = false)
+            // Only a live page writes the state of the phone: without it nothing is known.
+            val lines = ledgerLines(text.lineSequence(), from).toList()
+            Short(at + from, Scanner.tally(context, around), emptyList(), if (lines.any { it[0] == 'x' }) ledgerOf(lines.asSequence()) else Ledger())
+        } + Short(at, Tally(), catchesOf(Scanner.explain(context, whole, hide = false)), Ledger(lightMax = lightest), counts = false)
+    }
+
+    @Synchronized
     private fun addCrowds(context: Context, crowds: Map<Long, Crowd>) {
         val old = load(context)
         save(context, old.copy(hauls = old.hauls.map { haul -> crowds[haul.at]?.let { haul.copy(crowd = it) } ?: haul }))
@@ -214,6 +234,7 @@ object Collection {
                     }.also { left.value-- }
                 })
             }
+            for (at in OpenTape.starts(context, maxOf(old.openUntil, old.since - 1))) addOpen(context, at, shortsOf(context, at))
         } finally {
             left.value = 0
         }
@@ -260,7 +281,8 @@ object Collection {
                             ?.let { Scanner.explain(context, it, hide = false) }
                             ?.let { Short(snap.at, Scanner.tally(context, it), catchesOf(it)) }.also { left.value-- }
                     }
-                    putDay(context, day.readAgain(shorts))
+                    val open = OpenTape.starts(context, old.since - 1).filter { it <= old.openUntil && dayAt(it).toString() == day.day }.flatMap { shortsOf(context, it) }
+                    putDay(context, day.readAgain(shorts + open))
                 } finally {
                     left.value = 0
                 }
@@ -278,5 +300,5 @@ object Collection {
 
     /** The scans that are still there do not fill it again. */
     @Synchronized
-    fun erase(context: Context) = System.currentTimeMillis().let { now -> save(context, Saving(since = now, shortUntil = now)) }
+    fun erase(context: Context) = System.currentTimeMillis().let { now -> save(context, Saving(since = now, shortUntil = now, openUntil = now)) }
 }

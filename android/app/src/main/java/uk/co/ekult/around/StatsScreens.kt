@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -56,7 +57,7 @@ fun Bars(parts: List<Part>, label: (String) -> String = { it }, onTap: ((Part) -
 
 /** Upright bars over time. At first the tallest is chosen, or the [newest]. A tap says what one of them is; without a value there is a gap and no bar. */
 @Composable
-fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels: List<Pair<Int, String>> = emptyList(), newest: Boolean = false, missing: String = "no scan then") {
+fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels: List<Pair<Int, String>> = emptyList(), newest: Boolean = false, missing: String = "no scan then", color: Color = Metro.Cobalt) {
     if (values.all { it == null }) return
     var chosen by rememberSaveable(values.size) { mutableIntStateOf(if (newest) values.lastIndex else values.indices.filter { values[it] != null }.maxByOrNull { values[it]!! } ?: 0) }
     val most = values.maxOf { it ?: 0.0 }.coerceAtLeast(0.1)
@@ -76,7 +77,7 @@ fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels:
                 if (i == chosen) drawRect(Metro.Bar, Offset(i * step, 0f), Size(step, size.height))
                 if (value != null) {
                     val height = (size.height * value / most).toFloat().coerceAtLeast(2.dp.toPx())
-                    drawRect(if (i == chosen) Metro.Strong else Metro.Cobalt, Offset(i * step + gap / 2, size.height - height), Size(step - gap, height))
+                    drawRect(if (i == chosen) Metro.Ink.takeIf { color != Metro.Cobalt } ?: Metro.Strong else color, Offset(i * step + gap / 2, size.height - height), Size(step - gap, height))
                 }
             }
         }
@@ -223,7 +224,7 @@ fun DayStatsScreen(album: Album) = Page {
     Body("Most is heard from ${clock(most.index)}, with ${amount(most.value!!)} devices on average, and least from ${clock(least.index)}, with ${amount(least.value!!)}.")
     Heading("by hour")
     Columns(hours, { "${clock(it)}: ${amount(hours[it]!!)} devices" }, "devices in each hour", listOf(0 to "0:00", 6 to "6:00", 12 to "12:00", 18 to "18:00"))
-    Small("The average of ${countText(album.shortScans)} short scans. Tap a bar. A gap means that there was no scan at that time.")
+    Small("The average of ${countText(album.shortScans)} short scans. Tap a bar. A gap means that there was no scan at that time. While the app is open, 30 s of every 5 minutes count as one.")
     Heading("by day of the week")
     val week = remember(album) { weekOf(days) }
     fun name(i: Int, style: TextStyle) = DayOfWeek.entries[i].getDisplayName(style, Locale.ENGLISH)

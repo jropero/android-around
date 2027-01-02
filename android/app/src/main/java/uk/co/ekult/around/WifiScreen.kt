@@ -41,7 +41,7 @@ fun nameOf(router: Router) = router.names.firstOrNull() ?: "hidden network"
 
 /** All about Wi-Fi in one list. [usedFirst]: the most used first, and not the nearest; the user can change it. */
 @Composable
-fun WifiScreen(around: Around, usedFirst: Boolean = false, onOpen: (String) -> Unit) {
+fun WifiScreen(around: Around, usedFirst: Boolean = false, onPast: () -> Unit, onOpen: (String) -> Unit) {
     var used by rememberSaveable { mutableStateOf(usedFirst) }
     val boxes = remember(around.points) { routersOf(around.points) }
     val routers = remember(boxes, used) { if (used) byUse(boxes) else boxes.sortedByDescending { it.nearest.level } }
@@ -53,6 +53,7 @@ fun WifiScreen(around: Around, usedFirst: Boolean = false, onOpen: (String) -> U
                     if (around.moment) "Heard about that moment." else if (around.recorded) "All that were heard while it listened." else "Heard ${span(around.at - at)} ago; Android allows a new look every half minute.")
             }
         } ?: item { Body("Listening…") }
+        item { OpenRow("until now", listOf(Say("devices connected and how busy, in all your scans"))) { onPast() } }
         item {
             Column {
                 RadioRow("the nearest first", !used) { used = false }
@@ -103,7 +104,7 @@ fun RouterRow(router: Router, around: Around, all: List<Router>, onClick: () -> 
 private fun neighbours(around: Around, routers: List<Router>) = routers.takeIf { !around.recorded || around.moment || minutesIn(around.at) <= 1 }
 
 @Composable
-fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
+fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit, onPast: (String) -> Unit) {
     val kept = remember(id) { arrayOfNulls<Router>(1) }
     // Another of its access points may be the strongest by now.
     val all = remember(around.points) { routersOf(around.points) }
@@ -124,6 +125,7 @@ fun RouterPage(id: String, around: Around, from: String, onBack: () -> Unit) {
         val maker by produceState<String?>(null, router.id) { value = withContext(Dispatchers.IO) { cardMaker(context, router) } }
         (searchOf(router, around, hidden) ?: maker?.let { "$it Wi-Fi" })?.let { SearchBlock(it) }
         if (router.names.size > 1) Body("Also called ${router.names.drop(1).joinToString()}.")
+        router.names.firstOrNull()?.takeIf { !hidden }?.let { name -> OpenRow("until now", listOf(Say("what it told in all your scans"))) { onPast(name) } }
         RouterDetails(router, around, all)
     }
 }

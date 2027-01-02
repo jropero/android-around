@@ -2,6 +2,7 @@ package uk.co.ekult.around
 
 import android.content.Context
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
 import java.util.zip.GZIPInputStream
@@ -23,13 +24,18 @@ fun Recording.withLog(file: File) = Recording(at, length, heard, points, fixes, 
 
 /** The text of a raw log, as far as a cut-off one can be read. Null if it cannot be read at all. */
 fun rawText(file: File): String? = runCatching {
-    GZIPInputStream(file.inputStream()).bufferedReader().use { reader ->
-        buildString {
+    GZIPInputStream(file.inputStream()).use { input ->
+        val all = ByteArrayOutputStream()
+        val some = ByteArray(16_384)
+        // By bytes: a reader of lines would lose the last thousands of letters before the cut.
+        val whole = runCatching {
             while (true) {
-                val line = runCatching { reader.readLine() }.getOrNull() ?: break
-                append(line).append('\n')
+                val count = input.read(some)
+                if (count < 0) break
+                all.write(some, 0, count)
             }
-        }
+        }.isSuccess
+        all.toString().let { if (whole) it else it.substringBeforeLast('\n', "") }
     }
 }.getOrNull()
 

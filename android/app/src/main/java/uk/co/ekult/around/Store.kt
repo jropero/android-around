@@ -41,5 +41,5 @@ class JsonFile<T>(private val name: String, private val precious: Boolean, priva
 
 inline fun <reified T> jsonFile(name: String, precious: Boolean = false) = JsonFile(name, precious, serializer<T>())
 
-/** A scan of either kind. [log]: also what its raw log adds, which takes longer. */
-fun readScan(context: Context, at: Long, log: Boolean = true): Recording? = Recordings.read(context, at, log) ?: History.read(context, at, log)
+/** A scan of either kind, or what was heard while the app was open. [log]: also what its raw log adds, which takes longer. */
+fun readScan(context: Context, at: Long, log: Boolean = true): Recording? = Recordings.read(context, at, log) ?: History.read(context, at, log) ?: OpenTape.read(context, at)

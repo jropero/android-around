@@ -21,7 +21,7 @@ What your phone can hear around it, and you cannot: the Bluetooth devices and Wi
 
 - It **only listens**: it never connects to a device and never joins a network.
 - **Nothing that was heard leaves the phone.** The internet permission is there for one thing: the map in the collection. Its server (OpenFreeMap) sees which area you look at, and your IP address. There is no map while names are hidden.
-- Nothing is saved unless you switch on a walk or the history. That stays on the phone until you remove the app: it is not deleted by itself.
+- Everything it measures is saved: while the app is open, and on walks and in the history if you switch them on. That stays on the phone until you remove the app: it is not deleted by itself.
 - The collection is kept until you erase it: types, totals and the places where your phone heard them, without names or addresses. It also keeps a small daily ledger of what the sensors and phone state said (screen, battery, network, location and Bluetooth state, light, movement: totals only).
 - The scans hold names and addresses of other people's things, and most of them also your position. Treat them with care, and mind the law where you live. Names can be hidden, to show the screen to others.
 

@@ -30,6 +30,12 @@ private val MAKERS = Regex(
 )
 /** What routers and people add for another band, an extender, or to be left out of maps. */
 private val ENDING = Regex("([-_ .]*(optout|nomap|ext|mlo|iot|up|gw|extender|repeater|2[.,]?4? ?(ghz|g)|5([.,]\\d)? ?(ghz|g)|6 ?(ghz|g))|[-_ ]+(2[.,]?4|5[.,]0|[25]))+[._ ]*$", RegexOption.IGNORE_CASE)
+
+private val REPEATER = Regex("[-_ .](ext|extender|repeater)[._ ]*$", RegexOption.IGNORE_CASE)
+fun isRepeater(name: String) = REPEATER.containsMatchIn(name)
+
+/** A name without what only tells the band or the repeater. */
+fun stemOf(name: String): String = ENDING.replace(name, "").ifEmpty { name }
 /** Three letters and five digits: how one provider calls all its boxes. */
 private val LETTERS_AND_NUMBER = Regex("^[a-z]{3}[- ]\\d{4,6}$", RegexOption.IGNORE_CASE)
 /** A phone that is called after its owner does so by itself. */
@@ -149,12 +155,20 @@ fun byBrand(names: List<Named>): List<Pair<String, List<Named>>> = names.groupBy
 /** Every name of a network that a scan heard. [shortUpTo], [longUpTo]: the last scan of each sort that is in it.
  * [version]: not [BOOK] when it is missing, as what equals the usual value is not written. */
 @Serializable
-class NameBook(val shortUpTo: Long = 0, val longUpTo: Long = 0, val names: Map<String, Called> = emptyMap(), val version: Int = 1) {
+class NameBook(val shortUpTo: Long = 0, val longUpTo: Long = 0, val names: Map<String, Called> = emptyMap(), val version: Int = 1, /** The last file of [OpenTape] that is in it. */ val openUpTo: Long = 0) {
     val isOld get() = version < BOOK
 
     /** Scans of one sort must come in the order of their time. Not [over]: it still grows, and will be read again. */
     fun with(at: Long, points: List<Point>, short: Boolean, over: Boolean = true, fixes: List<Fix> = emptyList(), card: (String) -> String? = { null }): NameBook {
         if (at <= if (short) shortUpTo else longUpTo) return this
+        return NameBook(if (short && over) at else shortUpTo, if (!short && over) at else longUpTo, adding(at, points, fixes, card), BOOK, openUpTo)
+    }
+
+    /** With what was heard while the app was open. */
+    fun withOpen(at: Long, points: List<Point>, fixes: List<Fix> = emptyList(), card: (String) -> String? = { null }) =
+        if (at <= openUpTo) this else NameBook(shortUpTo, longUpTo, adding(at, points, fixes, card), BOOK, at)
+
+    private fun adding(at: Long, points: List<Point>, fixes: List<Fix>, card: (String) -> String?): Map<String, Called> {
         val new = HashMap(names)
         points.groupBy(::nameIn).forEach { (name, own) ->
             if (name.isNotEmpty()) {
@@ -166,7 +180,7 @@ class NameBook(val shortUpTo: Long = 0, val longUpTo: Long = 0, val names: Map<S
                 new[name] = new[name]?.and(now) ?: now
             }
         }
-        return NameBook(if (short && over) at else shortUpTo, if (!short && over) at else longUpTo, new, BOOK)
+        return new
     }
 
     /** Without those of the factory, the last one that was heard for the first time on top. */
@@ -204,8 +218,14 @@ object NetNames {
         val over = System.currentTimeMillis() - LISTEN_MS - 2 * 60_000
         val new = snaps.filter { it.at > old.shortUpTo && it.at != Scanner.tapeAt }.map { it.at to true } +
             kept.filter { it.at > old.longUpTo }.map { it.at to false }
-        if (new.isEmpty()) return@withLock
+        val open = OpenTape.starts(context, old.openUpTo)
+        if (new.isEmpty() && open.isEmpty()) return@withLock
         val card = Scanner.cards(context)
+        open.chunked(40).forEach { some ->
+            val book = some.fold(state.value) { book, at -> OpenTape.read(context, at)?.let { book.withOpen(at, it.points, it.fixes, card) } ?: book }
+            file.write(context, book)
+            state.value = book
+        }
         left.value = new.size
         try {
             new.sortedBy { it.first }.chunked(40).forEach { some ->

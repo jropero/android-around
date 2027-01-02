@@ -52,7 +52,7 @@ private val Sense.usual get() = when (this) {
     else -> 20.0
 }
 
-/** Every sense of this moment, and its last minute. It measures only while it is on screen, and saves nothing. */
+/** Every sense of this moment, and its last minute. It measures only while it is on screen; all of it goes into [OpenTape]. */
 @Composable
 fun LiveScreen(hidden: Boolean, onPage: (String) -> Unit) = Page {
     val context = LocalContext.current
@@ -62,7 +62,8 @@ fun LiveScreen(hidden: Boolean, onPage: (String) -> Unit) = Page {
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val lines = LiveLines()
-            val meter = Senses(context, lines, start = 0, quick = true)
+            OpenTape.use(context, "live", true)
+            val meter = Senses(context, Tee(lines, OpenTape), start = 0, quick = true)
             Scanner.live = lines
             try {
                 coroutineScope {
@@ -77,12 +78,13 @@ fun LiveScreen(hidden: Boolean, onPage: (String) -> Unit) = Page {
                 }
             } finally {
                 meter.stop()
+                OpenTape.use(context, "live", false)
                 if (Scanner.live === lines) Scanner.live = null
             }
         }
     }
     Title("right now")
-    Small("Each graph is the last minute; now is on the right. Nothing here is saved. Tap one.")
+    Small("Each graph is the last minute; now is on the right. All of it is saved. Tap one.")
     if (senses.isEmpty()) return@Page Body("Listening…")
     // What answers at once to a hand comes first.
     ORDER.mapNotNull { sense -> senses.find { it.sense == sense } }.forEach { one ->

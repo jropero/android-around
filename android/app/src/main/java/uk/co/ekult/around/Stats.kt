@@ -63,7 +63,7 @@ data class DayTally(val day: String, val scans: Int = 0, val sum: Tally = Tally(
 }
 
 /** A short scan, already counted. */
-class Short(val at: Long, val tally: Tally, val finds: List<Catch>, val ledger: Ledger = Ledger())
+class Short(val at: Long, val tally: Tally, val finds: List<Catch>, val ledger: Ledger = Ledger(), /** Not if it only brings what was found while the app was open: see [shortsIn]. */ val counts: Boolean = true)
 
 fun List<DayTally>.with(short: Short): List<DayTally> {
     val local = localAt(short.at)
@@ -75,9 +75,10 @@ fun List<DayTally>.with(short: Short): List<DayTally> {
         all + (one.id to when {
             before == null -> DayCatch(short.at, one.sure, 1, one.count, one.place)
             one.sure && !before.sure -> DayCatch(short.at, true, before.scans + 1, one.count, one.place)
-            else -> DayCatch(before.at, before.sure, before.scans + 1, maxOf(before.count, one.count), (before.place?.takeIf { !it.about } ?: one.place.takeIf { one.sure == before.sure }) ?: before.place)
+            else -> DayCatch(if (one.sure == before.sure) minOf(before.at, short.at) else before.at, before.sure, before.scans + 1, maxOf(before.count, one.count), (before.place?.takeIf { !it.about } ?: one.place.takeIf { one.sure == before.sure }) ?: before.place)
         })
     }
+    if (!short.counts) return (filter { it.day != day } + old.copy(finds = finds, ledger = old.ledger + short.ledger)).sortedBy { it.day }
     val new = DayTally(day, old.scans + 1, old.sum + short.tally, old.hours + (local.hour to Hour(hour.scans + 1, hour.addresses + short.tally.addresses)), finds, old.ledger + short.ledger, old.rules)
     return (filter { it.day != day } + new).sortedBy { it.day }
 }
@@ -85,7 +86,7 @@ fun List<DayTally>.with(short: Short): List<DayTally> {
 /** The same day with its short scans read again by the rules of now. If some of them are gone, what only those had stays, and so do the sums. */
 fun DayTally.readAgain(shorts: List<Short>): DayTally {
     val new = shorts.sortedBy { it.at }.fold(emptyList<DayTally>()) { all, one -> all.with(one) }.find { it.day == day }
-    if (new == null || shorts.size < scans) return copy(finds = finds + new?.finds.orEmpty(), rules = RULES)
+    if (new == null || shorts.count { it.counts } < scans) return copy(finds = finds + new?.finds.orEmpty(), rules = RULES)
     return new.copy(ledger = ledger, rules = RULES)
 }
 

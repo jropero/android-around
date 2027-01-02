@@ -38,13 +38,14 @@ val PERMISSIONS = arrayOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT, ACCESS_FINE_LOCATIO
 fun canScan(context: Context) = PERMISSIONS.all { context.checkSelfPermission(it) == PERMISSION_GRANTED }
 
 private const val TICK_MS = 1_000L
+private const val SCREEN = "screen"
 /** Not heard for this long: gone from the list. Some only send every 10 s. */
 private const val GONE_MS = 40_000L
 /** Android allows 4 Wi-Fi scans in 2 min to an app on screen. */
 private const val WIFI_EVERY_MS = 35_000L
 private const val WIFI_FRESH_MS = 90_000L
 const val HISTORY = 60
-private const val MAX_SHAPES = 8
+const val MAX_SHAPES = 8
 private const val MAX_TAPE = 5_000
 /** Android turns down scans that run for long, after 10 min or more depending on its version. */
 private const val SCAN_AGAIN_MS = 6 * 60_000L
@@ -80,7 +81,7 @@ data class Around(
 )
 
 /**
- * Listens while the app is on screen or [ListenService] runs. All of it is in memory; only a recording is written (see [Recording]).
+ * Listens while the app is on screen or [ListenService] runs. Everything is written: into the scan that is being made (see [Recording]), or else into [OpenTape].
  * It never connects to anything.
  */
 object Scanner {
@@ -126,6 +127,7 @@ object Scanner {
 
     /** Only on the main thread, as the rest. */
     fun use(context: Context, who: String, on: Boolean) {
+        if (who == SCREEN) OpenTape.use(context, who, on)
         if (on) users += who else users -= who
         if (users.isEmpty()) {
             job?.cancel()
@@ -142,11 +144,16 @@ object Scanner {
         val pointLevels = HashMap<String, IntArray>()
         /** The access point last written as the connected one. */
         var own: String? = null
+        val reel = Reel(log, start)
 
         fun step(now: Long) = ((now - start) / STEP_MS).toInt().coerceIn(0, STEPS - 1)
     }
 
     private var tape: Tape? = null
+    /** The access point last written into [OpenTape] as the connected one, and where. */
+    private var openOwn: Pair<Reel, String>? = null
+    /** Time of the result last written of each access point, as the next file must not have it again. */
+    private val written = HashMap<String, Long>()
 
     /** The live page: gets what arrives, with the time since the phone started. Only on the main thread. */
     var live: Lines? = null
@@ -218,7 +225,8 @@ object Scanner {
         bleProblem = null
         state.value = Around(at = start, since = start)
         val wifi = Wifi(context) { results ->
-            tape?.let { tape -> results.forEach { logPoint(tape, it) } }
+            if (results.isNotEmpty()) (tape?.reel ?: OpenTape.reel())?.let { reel -> results.forEach { logPoint(reel, it) } }
+            written.values.removeIf { SystemClock.elapsedRealtime() - it > 2 * WIFI_FRESH_MS }
             live?.let { live -> results.forEach { toLive(live, it) } }
         }
         var scanning: BluetoothLeScanner? = null
@@ -256,7 +264,13 @@ object Scanner {
                         tape.log.line("o", now - tape.start, own.bssid, own.ssid, own.level, own.frequency, own.capabilities)
                     }
                 }
-                live?.let { live -> wifi.own()?.let { live.line("o", now, it.bssid, it.ssid, it.level, it.frequency, it.capabilities) } }
+                val live = live
+                if (live != null) wifi.own()?.let { Tee(live, OpenTape).line("o", now, it.bssid, it.ssid, it.level, it.frequency, it.capabilities) }
+                else if (tape == null) wifi.latest.firstOrNull { it.inUse }?.let { own ->
+                    val here = OpenTape.reel()?.let { it to own.bssid }
+                    if (here != null && here != openOwn) OpenTape.line("o", now, own.bssid, own.ssid, own.level, own.frequency, own.capabilities)
+                    openOwn = here
+                }
                 val hide = Hide.on.value
                 val problems = listOfNotNull(problemOf(context), bleProblem, wifi.problem)
                 state.value = withContext(Dispatchers.Default) {
@@ -324,7 +338,7 @@ object Scanner {
         track.connectable = track.connectable || result.isConnectable
         track.level += (result.rssi - track.level) * 0.3
         val advert = Advert(result.scanRecord?.bytes ?: return)
-        tape?.let {
+        (tape?.reel ?: OpenTape.reel())?.let {
             it.log.packet(
                 result.timestampNanos / 1_000_000 - it.start, listOf(track.address, track.kind, track.paired, if (track.paired) track.name else null), advert.bytes,
                 result.rssi, result.txPower, result.primaryPhy, result.secondaryPhy, result.advertisingSid, result.periodicAdvertisingInterval, result.isConnectable,
@@ -357,10 +371,14 @@ object Scanner {
     }
 
     @Suppress("DEPRECATION")
-    private fun logPoint(tape: Tape, result: WifiResult) {
-        val time = result.timestamp / 1000 - tape.start
-        if (time < 0) return
-        tape.log.point(
+    private fun logPoint(reel: Reel, result: WifiResult) {
+        val measured = result.timestamp / 1000
+        val time = measured - reel.start
+        if (tape != null) {
+            if (time < 0) return
+        } else if (written[result.BSSID.orEmpty()] == measured) return
+        written[result.BSSID.orEmpty()] = measured
+        reel.log.point(
             time, result.BSSID.orEmpty(), result.level,
             listOf(
                 result.SSID, result.frequency, result.channelWidth, result.centerFreq0, result.centerFreq1, result.wifiStandard, result.is80211mcResponder, result.capabilities,
@@ -368,7 +386,7 @@ object Scanner {
                 *result.informationElements.filter { it.id != LOAD }.map { "${it.id}/${it.idExt}/${it.data().hex()}" }.toTypedArray(),
             ),
         )
-        result.informationElements.firstOrNull { it.id == LOAD }?.let { tape.log.line("l", time, result.BSSID, it.data().hex()) }
+        result.informationElements.firstOrNull { it.id == LOAD }?.let { reel.log.line("l", time, result.BSSID, it.data().hex()) }
     }
 
     /** With the time of the result last: the same list is read several times. */

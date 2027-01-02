@@ -25,8 +25,8 @@ fun AskScreen(onAnswer: () -> Unit) {
     Page {
         Title("around")
         Body("What your phone can hear around it, and you cannot: the devices and networks near you, and what they say about themselves.")
-        Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a walk, and every 15 minutes with the history on, to show how far you walked and what went along.")
-        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Nothing is kept, except what it hears when you switch on a walk or the history: that stays on the phone until you remove the app. The collection of types, with the places where you found them, stays until you erase it.")
+        Body("Android asks for two permissions: nearby devices, and the precise location, because networks can tell where you are. Around reads your position only during a walk, while \"right now\" or \"satellites\" is open, and every 15 minutes with the history on.")
+        Small("It only listens. The internet is used for one thing: the map in the collection, whose server sees which area you look at. Nothing that was heard is sent. Everything it measures is kept: while the app is open, on a walk, and in the history if you switch it on. That stays on the phone until you remove the app. The collection of types, with the places where you found them, stays until you erase it.")
         BigButton("Allow") { ask.launch(PERMISSIONS) }
         if (refused) {
             Body("Not everything was allowed. The location must be \"precise\".", warning = true)

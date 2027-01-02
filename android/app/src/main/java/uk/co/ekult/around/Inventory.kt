@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** What one sense left in the raw log of a scan, in words and as one measure over time. */
-class Trace(
+data class Trace(
     val sense: Sense,
     /** How many lines it wrote. */
     val count: Int,

@@ -32,6 +32,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.LocalDate
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +54,8 @@ val Sense.color: Color get() = when (this) {
     Sense.WIFI, Sense.LOAD, Sense.OWN -> Accent.TEAL
 }.color
 
+private enum class Span(val label: String) { DAY("a whole day"), SCAN("long scans"), OPEN("while the app was open") }
+
 /** All that is recorded, as one picture: a small graph for each source, over the same time. A tap on one explains it. */
 @Composable
 fun InventoryScreen(kept: List<Kept>, hidden: Boolean, onPage: (String) -> Unit) = Page {
@@ -63,18 +67,36 @@ fun InventoryScreen(kept: List<Kept>, hidden: Boolean, onPage: (String) -> Unit)
     OpenRow("antennas now", listOf(Say("which one serves your phone, and how far it is"))) { onPage(Pages.ANTENNA_NOW) }
     OpenRow("antennas until now", listOf(Say("all that served it, and where", quiet = true))) { onPage(Pages.ANTENNAS) }
     OpenRow("records", listOf(Say("brightest, fastest, most magnetic…", quiet = true))) { onPage(Pages.RECORDS) }
-    if (kept.isEmpty()) {
-        Body("No long scan yet. A walk makes them.")
+    Heading("one time, seen by every sense")
+    var of by rememberSaveable { mutableStateOf(Span.DAY) }
+    var at by rememberSaveable { mutableLongStateOf(0) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    Chips(Span.entries, of.ordinal, { it.label }) { of = it }
+    if (of == Span.DAY) return@Page DayBlock(open) { open = if (open == it) null else it }
+    val live = of == Span.OPEN
+    // What was measured until now must be there too, so its file is ended first.
+    val opened by produceState<List<Long>?>(null, live) {
+        if (live) value = withContext(Dispatchers.IO) { OpenTape.cut(); OpenTape.starts(context, 0).reversed() }
+    }
+    val times = if (live) opened else kept.map { it.at }
+    if (times == null) {
+        Body("Reading…")
         return@Page
     }
-    Heading("one scan, seen by every sense")
-    var at by rememberSaveable { mutableLongStateOf(kept.first().at) }
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
-    val scan = kept.find { it.at == at } ?: kept.first()
-    Chips(kept, kept.indexOf(scan), { it.whenText }) { at = it.at }
-    val traces by produceState<List<Trace>?>(null, scan.at) {
+    if (times.isEmpty()) {
+        Body(if (live) "Nothing yet. It is recorded since 2 January 2027." else "No long scan yet. A walk makes them.")
+        return@Page
+    }
+    val shownAt = if (at in times) at else times.first()
+    Chips(times, times.indexOf(shownAt), ::whenText) { at = it }
+    val traces by produceState<List<Trace>?>(null, shownAt, live) {
         value = null
-        value = withContext(Dispatchers.IO) { Recordings.logText(context, scan.at)?.let { tracesOf(it.lineSequence()) }.orEmpty() }
+        value = withContext(Dispatchers.IO) {
+            val text = if (live) OpenTape.logText(context, shownAt) else Recordings.logText(context, shownAt)
+            text?.let { tracesOf(it.lineSequence()) }.orEmpty().let { all ->
+                if (live) all.map { if (it.count == 0) it.copy(says = "Not measured then: only some pages do, as \"right now\".") else it } else all
+            }
+        }
     }
     val all = traces
     if (all == null) {
@@ -82,19 +104,59 @@ fun InventoryScreen(kept: List<Kept>, hidden: Boolean, onPage: (String) -> Unit)
         return@Page
     }
     if (all.isEmpty()) {
-        Body("This scan has no raw log.")
+        Body(if (live) "This file cannot be read." else "This scan has no raw log.")
         return@Page
     }
-    Small("All graphs run over the same ${span(scan.length)}, from left to right: what changes together stands above each other. Tap one.")
+    Small("All graphs run over the same ${span(kept.find { !live && it.at == shownAt }?.length ?: (all.maxOf { it.steps.size } * STEP_MS))}, from left to right: what changes together stands above each other. Tap one.")
     val (shown, unseen) = all.partition { it.sense.use != null }
     listOf("on no page until now" to unseen, "already used" to shown).forEach { (title, group) ->
         Heading(title)
         group.forEach { trace ->
             val name = trace.sense.name
-            key(name, scan.at) { TraceBlock(trace, open == name, hidden) { open = if (open == name) null else name } }
+            key(name, shownAt) { TraceBlock(trace, open == name, hidden) { open = if (open == name) null else name } }
         }
     }
-    Small("${countText(all.sumOf { it.count })} lines in this scan. The short scans record the same, but GPS and satellites only every 15 minutes. Sound is never recorded.")
+    Small("${countText(all.sumOf { it.count })} lines in ${if (live) "this file" else "this scan"}. The short scans record the same, but GPS and satellites only every 15 minutes. Sound is never recorded.")
+}
+
+/** Everything saved of a day together: long scans, short ones, and while the app was open. */
+@Composable
+private fun DayBlock(open: String?, onTap: (String) -> Unit) {
+    val context = LocalContext.current
+    val book by Surveys.book.collectAsStateWithLifecycle()
+    CountOpen()
+    StillReading()
+    val days by produceState(emptyList<LocalDate>(), book) { value = withContext(Dispatchers.IO) { WholeDays.all(context) } }
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    if (days.isEmpty()) return Body("Nothing read yet.")
+    val day = days.find { "$it" == chosen } ?: days.first()
+    Chips(days, days.indexOf(day), ::dayText) { chosen = "$it" }
+    val whole by produceState<WholeDay?>(null, day, book) { value = withContext(Dispatchers.IO) { WholeDays.read(context, day) } }
+    val all = whole ?: return Body("Reading…")
+    Small("From 0:00 to 24:00, all that was saved: long scans, short ones, and while the app was open. Each bar is the most in 10 minutes. Tap one.")
+    Sense.entries.filter { it.measure.isNotEmpty() }.forEach { sense ->
+        val values = all.of(sense)
+        val told = values.filterNotNull()
+        fun says(ten: Int) = "${WholeDay.clock(ten)}: ${amountOf(values[ten]!!)} ${sense.unit.ifEmpty { sense.measure }}"
+        val heights = values.map { value -> value?.let { (it - sense.floor).coerceAtLeast(0.0) } }
+        key(sense, day) {
+            OpenBlock(open == sense.name) {
+                Column(Modifier.fillMaxWidth().tap(label = if (open == sense.name) "close" else "explain") { onTap(sense.name) }, Arrangement.spacedBy(6.dp)) {
+                    Text(sense.label, fontSize = 24.sp, lineHeight = 29.sp, fontWeight = FontWeight.Light)
+                    if (open != sense.name && told.isNotEmpty()) Spark(heights, sense.color)
+                    Text(
+                        if (told.isEmpty()) "Nothing on this day." + (sense.since?.let { " It is recorded since $it." } ?: "") else "The most at ${says(values.indices.filter { values[it] != null }.maxBy { values[it]!! })}.",
+                        fontSize = 16.sp, lineHeight = 21.sp, color = if (told.isEmpty()) Metro.Muted else Metro.Ink,
+                    )
+                }
+                if (open == sense.name) Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp)) {
+                    if (told.isNotEmpty()) Columns(heights, ::says, sense.measure, listOf(0 to "0:00", 36 to "6:00", 72 to "12:00", 108 to "18:00"), missing = "nothing saved then", color = sense.color)
+                    Small(sense.about, Metro.Ink)
+                }
+            }
+        }
+    }
+    Small("How the phone is held has no height to draw: it is in the long scans and while the app was open.")
 }
 
 @Composable

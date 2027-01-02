@@ -93,7 +93,10 @@ enum class Traffic(val label: String, val about: String) {
 }
 
 fun loadOf(point: Point): Load? = point.elements.firstOrNull { it.first == 11 && it.second.size >= 3 }?.second
-    ?.let { Load(it.short(0), it.at(2)!! * 100 / 255) }
+    ?.let(::loadOf)
+
+/** From the block itself. */
+fun loadOf(block: ByteArray) = Load(block.short(0), block.at(2)!! * 100 / 255)
 
 fun countryOf(point: Point): String? = point.elements.firstOrNull { it.first == 7 && it.second.size >= 2 }?.second
     ?.copyOf(2)?.decodeToString()?.takeIf { code -> code.all { it in 'A'..'Z' } }

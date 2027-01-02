@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -32,11 +34,20 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun StillReading() {
     val left by Surveys.reading.collectAsStateWithLifecycle()
     if (left > 0) Small("Reading ${countOf(left, "scan")}…", Metro.Strong)
+}
+
+/** The pages about all scans also count what was measured until now while the app was open. */
+@Composable
+fun CountOpen() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Surveys.countOpen(context) } }
 }
 
 val CELL_COLORS = listOf(Accent.CYAN, Accent.MAGENTA, Accent.LIME, Accent.ORANGE, Accent.VIOLET, Accent.YELLOW, Accent.TEAL, Accent.RED, Accent.BROWN, Accent.PINK)
@@ -49,6 +60,7 @@ private const val FIRST_CELLS = 10
 fun AntennasScreen(hidden: Boolean, onNow: () -> Unit) = Page {
     val book by Surveys.book.collectAsStateWithLifecycle()
     val all = remember(book) { book.antennas() }
+    CountOpen()
     Title("antennas until now")
     OpenRow("antennas now", listOf(Say("the one that serves your phone at this moment"))) { onNow() }
     StillReading()
@@ -95,7 +107,7 @@ fun AntennasScreen(hidden: Boolean, onNow: () -> Unit) = Page {
         val sum = spots.sumOf { it.times }
         val levels = Reach.entries.filter { reach -> spots.any { it.reach == reach.ordinal } }
         Bars(levels.map { reach -> spots.filter { it.reach == reach.ordinal }.sumOf { it.times }.let { Part(reach.label, it, it * 100.0 / sum) } })
-        Small("What your phone really had, in each minute of a long scan and in each short one. 5G is mostly added only while much data flows.")
+        Small("What your phone really had, in each minute of a long scan or of a page about it, and in each short scan. 5G is mostly added only while much data flows.")
         var level by rememberSaveable { mutableStateOf<Int?>(null) }
         val reach = levels.find { it.ordinal == level } ?: levels.last()
         Chips(levels, levels.indexOf(reach), { it.label }) { level = it.ordinal }
@@ -161,38 +173,42 @@ private fun Ribbon(scan: Survey) {
 /** What is usual, to compare a record with: from low to high, drawn at equal distances. */
 private val USUAL = mapOf(
     Feat.LIGHT to listOf(0.0 to "dark", 300.0 to "room", 10_000.0 to "cloudy day", 100_000.0 to "sun"),
-    Feat.MAGNET to listOf(0.0 to "none", 25.0 to "Earth, least", 65.0 to "Earth, most", 200.0 to "near iron"),
+    Feat.MAGNET to listOf(0.0 to "none", 25.0 to "Earth, least", 65.0 to "Earth, most", 200.0 to "near iron", 3_000.0 to "magnet"),
     Feat.SPEED to listOf(0.0 to "still", 5.0 to "walk", 20.0 to "bicycle", 50.0 to "town", 120.0 to "train"),
 )
 
 private fun valueText(value: Double) = if (value < 10) "%.1f".format(Locale.UK, value).removeSuffix(".0") else countText(value.roundToInt())
 
-/** The most of each, scan by scan: only the long ones. */
+/** The most of each, in everything that was saved: long scans, short ones, and while the app was open. */
 @Composable
-fun RecordsScreen(hidden: Boolean, onScan: (Kept) -> Unit, kept: List<Kept>) = Page {
+fun RecordsScreen(hidden: Boolean, onScan: (Kept) -> Unit, kept: List<Kept>, snaps: List<Snap>) = Page {
     val book by Surveys.book.collectAsStateWithLifecycle()
+    CountOpen()
     Title("records")
     StillReading()
-    val best = remember(book) { Feat.entries.mapNotNull { feat -> book.long.filter { feat.name in it.peaks }.maxByOrNull { it.peaks.getValue(feat.name).value }?.let { feat to it } } }
+    val best = remember(book) { book.records() }
     if (best.isEmpty()) return@Page Body("None read yet.")
-    Small("The most of each, in all long scans. One bar is one scan, the oldest on the left; tap it.")
-    best.forEachIndexed { i, (feat, scan) ->
-        val peak = scan.peaks.getValue(feat.name)
-        val scans = book.long.filter { feat.name in it.peaks }
+    Small("The most of each, in all that was saved: long scans, short ones, and while the app was open. One bar is an hour with something measured, or a day when there are many; the oldest on the left. Tap it.")
+    best.forEachIndexed { i, record ->
+        val feat = record.feat
+        val scan = record.scan?.let { at -> kept.find { it.at == at } ?: snaps.find { it.at == at }?.kept }
+        val bars = remember(book, feat) { book.bars(feat) }
         val color = feat.sense?.color ?: Sense.CELLS.color
         key(feat) {
             Tile(
-                "${i + 1}  ${feat.label}", "${valueText(peak.value)} ${feat.unit}",
-                Modifier.fillMaxWidth().tap(enabled = kept.any { it.at == scan.at }, label = "open the scan") { kept.find { it.at == scan.at }?.let(onScan) },
+                "${i + 1}  ${feat.label}", "${valueText(record.value)} ${feat.unit}",
+                Modifier.fillMaxWidth().tap(enabled = scan != null, label = "open the scan") { scan?.let(onScan) },
                 color, ink = if (contrast(color, Color.White) < 3f) Color.Black else Color.White,
-                detail = whenText(if (feat.sense == null) scan.at else scan.at + peak.step * STEP_MS),
+                detail = if (record.scan == null) "measured while the app was open, ${whenText(record.at)}" else whenText(record.at),
             )
-            USUAL[feat]?.let { Ruler(peak.value, it) }
-            if (scans.size > 1) Columns(scans.map { it.peaks.getValue(feat.name).value }, { n -> "${whenText(scans[n].at)}: ${valueText(scans[n].peaks.getValue(feat.name).value)} ${feat.unit}" }, feat.label)
+            USUAL[feat]?.let { Ruler(record.value, it) }
+            if (feat == Feat.SHAKE || feat == Feat.SPEED) Small("Taken over 10 s: \"right now\" can show more for a moment.")
+            if (bars.size > 1) Columns(bars.map { it.value }, { n -> "${whenText(bars[n].at)}: ${valueText(bars[n].value)} ${feat.unit}" }, feat.label)
+            if (feat == Feat.CELLS) Small("Here a bar is a long scan: only those are equally long.")
         }
     }
     Heading("where")
-    val marks = best.mapIndexedNotNull { i, (feat, scan) -> scan.peaks.getValue(feat.name).place?.let { Mark(i.toLong(), "${i + 1}", it) } }
+    val marks = best.mapIndexedNotNull { i, record -> record.place?.let { Mark(i.toLong(), "${i + 1}", it) } }
     PlacesMap(marks, null, hidden, "The numbers are those of the records.")
 }
 

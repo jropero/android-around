@@ -15,7 +15,9 @@ val NAMING = setOf(0, CISCO_NAME)
 
 private fun Point.block(number: Int, size: Int) = elements.firstOrNull { it.first == number && it.second.size >= size }?.second
 
-val Point.channel: Int? get() = when (frequency) {
+val Point.channel: Int? get() = channelOf(frequency)
+
+fun channelOf(frequency: Int): Int? = when (frequency) {
     2484 -> 14
     in 2400..2483 -> (frequency - 2407) / 5
     in 4900..5924 -> (frequency - 5000) / 5

@@ -103,6 +103,7 @@ private class SkyMeter(context: Context) {
     }
 
     private val onFix = LocationListener { at ->
+        OpenTape.fix(at.elapsedRealtimeNanos / 1_000_000, at)
         fix = at
         turnNorth(at)
     }
@@ -110,6 +111,7 @@ private class SkyMeter(context: Context) {
     private val onSky = object : GnssStatus.Callback() {
         override fun onFirstFix(ttffMillis: Int) { found = ttffMillis }
         override fun onSatelliteStatusChanged(status: GnssStatus) {
+            OpenTape.sky(SystemClock.elapsedRealtime(), status)
             val now = (0 until status.satelliteCount).map {
                 Satellite(
                     systemOf(status.getConstellationType(it)), status.getCn0DbHz(it).toDouble(), status.getElevationDegrees(it).toDouble(),
@@ -125,6 +127,7 @@ private class SkyMeter(context: Context) {
         override fun onSensorChanged(event: SensorEvent) {
             val v = event.values
             if (v.size < 4) return
+            OpenTape.line("r", event.timestamp / 1_000_000, *v.take(4).toTypedArray())
             val new = aimOf(v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble())
             val angle = Math.toRadians(new.heading + declination)
             val part = if (aim == null) 1.0 else 0.2
@@ -163,11 +166,13 @@ private fun rememberSky(): SkyMeter {
     val meter = remember { SkyMeter(context.applicationContext) }
     LaunchedEffect(owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            OpenTape.use(context, "satellites", true)
             meter.start()
             try {
                 awaitCancellation()
             } finally {
                 meter.stop()
+                OpenTape.use(context, "satellites", false)
             }
         }
     }
@@ -189,7 +194,7 @@ private fun rememberKnown(): Map<String, Known> {
 
 private const val FIRST_SATELLITES = 12
 
-/** The satellites of this moment, for use outdoors: the sky turns with the phone. It keeps the screen on, and saves nothing. */
+/** The satellites of this moment, for use outdoors: the sky turns with the phone. It keeps the screen on; what it measures goes into [OpenTape]. */
 @Composable
 fun SatellitesScreen(hidden: Boolean, onOne: (String) -> Unit) = Page {
     val meter = rememberSky()

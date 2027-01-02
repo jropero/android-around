@@ -31,7 +31,7 @@ class SurveyTest {
 
     @Test fun `a scan tells who served when, and where it was best`() {
         val lines = listOf(cell(-20, 2561, "-110"), cell(10_000, 2562, "-90"), cell(30_000, 2561, "-100"), "s\t10000\t1:1:30.0:10:10:1")
-        val survey = surveyOf(1_000, true, { lines.asSequence() }, ::place)
+        val survey = surveyOf(1_000, true, { lines.asSequence() }, placeAt = ::place)
         assertEquals(listOf(0, 1, -1, 0), survey.cells)
         assertEquals(listOf(-110, -90, 0, -100), survey.powers)
         assertEquals(place(3), survey.antennas[0].place)

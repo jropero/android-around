@@ -10,6 +10,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.GnssStatus
+import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -39,6 +40,15 @@ private val EVERY_MS = mapOf(
     Sensor.TYPE_ROTATION_VECTOR to 1000L, Sensor.TYPE_LIGHT to 1000L,
 )
 
+fun Lines.fix(time: Long, fix: Location) = line("g", time, fix.latitude, fix.longitude, fix.accuracy, fix.altitude, fix.speed, fix.bearing)
+
+fun Lines.sky(time: Long, status: GnssStatus) = line(
+    "s", time,
+    *Array(status.satelliteCount) {
+        "${status.getConstellationType(it)}:${status.getSvid(it)}:${status.getCn0DbHz(it)}:${status.getElevationDegrees(it)}:${status.getAzimuthDegrees(it)}:${if (status.usedInFix(it)) 1 else 0}"
+    },
+)
+
 /**
  * During a scan, everything that is not Bluetooth or Wi-Fi: the own way, satellites, mobile network cells, magnetic field,
  * acceleration and turn, light, and the state of the phone (screen, battery, network, location, Bluetooth, Wi-Fi).
@@ -61,7 +71,7 @@ class Senses(private val context: Context, private val log: Lines, private val s
         motion?.fix(fix.elapsedRealtimeNanos / 1_000_000, fix.speed.takeIf { fix.hasSpeed() }, fix.accuracy)
         val t = since(fix.elapsedRealtimeNanos / 1_000_000)
         if (t < 0) return@LocationListener
-        log.line("g", t, fix.latitude, fix.longitude, fix.accuracy, fix.altitude, fix.speed, fix.bearing)
+        log.fix(t, fix)
         if (fixes.isEmpty() || t - fixes.last().t >= 4_500) fixes += Fix(t, fix.latitude, fix.longitude, fix.accuracy)
     }
 
@@ -70,10 +80,7 @@ class Senses(private val context: Context, private val log: Lines, private val s
             val now = SystemClock.elapsedRealtime()
             if (now - skyAt < skyEvery) return
             skyAt = now
-            val sky = (0 until status.satelliteCount).map {
-                "${status.getConstellationType(it)}:${status.getSvid(it)}:${status.getCn0DbHz(it)}:${status.getElevationDegrees(it)}:${status.getAzimuthDegrees(it)}:${if (status.usedInFix(it)) 1 else 0}"
-            }
-            log.line("s", since(now), *sky.toTypedArray())
+            log.sky(since(now), status)
         }
     }
 

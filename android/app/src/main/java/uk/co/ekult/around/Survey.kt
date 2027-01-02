@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /**
  * A cell of the mobile network as the phone hears it at one moment. [id]: empty for a neighbour, which does not tell it. [channel]: tells the frequency.
@@ -83,14 +84,59 @@ data class Peak(val value: Double, val step: Int, val place: Place? = null)
 
 /** What the senses of a long scan left, for the pages that look at all scans. In [cells], per step, the position of the cell in [antennas], or -1. */
 @Serializable
-data class Survey(val at: Long, val over: Boolean, val antennas: List<Antenna>, val cells: List<Int>, val powers: List<Int>, val peaks: Map<String, Peak>, val spots: List<ReachSpot> = emptyList())
+data class Survey(val at: Long, val over: Boolean, val antennas: List<Antenna>, val cells: List<Int>, val powers: List<Int>, val peaks: Map<String, Peak>, val spots: List<ReachSpot> = emptyList(),
+    /** Only until it is added to its [WholeDay]. */ @Transient val traces: List<Trace> = emptyList())
 
 /** The short scans are only added up, as there are too many to keep each. */
 @Serializable
-data class SurveyBook(val rules: Int = 0, val shortUpTo: Long = 0, val short: List<Antenna> = emptyList(), val long: List<Survey> = emptyList(), /** Of the short scans. */ val spots: List<ReachSpot> = emptyList()) {
+data class SurveyBook(val rules: Int = 0, val shortUpTo: Long = 0, val short: List<Antenna> = emptyList(), val long: List<Survey> = emptyList(), /** Of the short scans, and of [OpenTape]. */ val spots: List<ReachSpot> = emptyList(),
+    /** How far the files of [OpenTape] are read: their cells are in [short]. */ val openUpTo: Long = 0,
+    /** The most of each [Feat] in every hour since 1970, in the short scans and while the app was open. */ val hours: Map<String, Map<Long, OpenPeak>> = emptyMap()) {
     fun allSpots() = (spots + long.flatMap { it.spots }).joinedSpots()
     fun antennas() = (short + long.flatMap { it.antennas }).joined()
+
+    fun withShort(upTo: Long, new: List<Survey>) = adding(new, true).copy(shortUpTo = upTo)
+    /** With what was measured while the app was open, until [upTo]. */
+    fun withOpen(upTo: Long, new: List<Survey>) = adding(new, false).copy(openUpTo = upTo)
+
+    private fun adding(new: List<Survey>, scans: Boolean): SurveyBook {
+        val all = hours.mapValuesTo(HashMap()) { HashMap(it.value) }
+        for (one in new) for ((name, peak) in one.peaks) {
+            // A count of antennas is only fair between scans, which are equally long.
+            if (name == Feat.CELLS.name) continue
+            val at = one.at + peak.step * STEP_MS
+            all.getOrPut(name) { HashMap() }.merge(at / HOUR_MS, OpenPeak(peak.value, at, peak.place, one.at.takeIf { scans })) { a, b -> if (b.value > a.value) b else a }
+        }
+        return copy(hours = all, short = (short + new.flatMap { it.antennas }).joined(), spots = (spots + new.flatMap { it.spots }).joinedSpots())
+    }
+
+    /** All that is known of it: one for each long scan, and one for each hour of the rest. */
+    private fun all(feat: Feat): List<Record> =
+        long.mapNotNull { one -> one.peaks[feat.name]?.let { Record(feat, it.value, one.at + it.step * STEP_MS, it.place, one.at) } } +
+            hours[feat.name].orEmpty().values.map { Record(feat, it.value, it.at, it.place, it.scan) }
+
+    /** The most of each [Feat], whenever it was. */
+    fun records(): List<Record> = Feat.entries.mapNotNull { feat -> all(feat).filter { it.value > 0 }.maxByOrNull { it.value } }
+
+    /** The most in each hour that has any, the oldest first; in each day if there are more than [most] hours. Antennas: each long scan. */
+    fun bars(feat: Feat, most: Int = 60): List<Record> {
+        val all = all(feat).sortedBy { it.at }
+        if (feat == Feat.CELLS) return all
+        fun top(by: (Record) -> Any) = all.groupBy(by).values.map { same -> same.maxBy { it.value } }
+        return top { it.at / HOUR_MS }.let { if (it.size <= most) it else top { one -> dayAt(one.at) } }
+    }
 }
+
+private const val HOUR_MS = 3_600_000L
+
+/** The most of something in an hour. [at]: the date; [scan]: the start of the short scan, null while the app was open. */
+@Serializable
+data class OpenPeak(val value: Double, val at: Long, val place: Place? = null, val scan: Long? = null)
+
+/** [scan]: the start of the scan that has it; null if it was measured while the app was open. */
+data class Record(val feat: Feat, val value: Double, val at: Long, val place: Place?, val scan: Long?)
+
+private fun Survey.bare() = copy(traces = emptyList())
 
 /** What a record is about: a [Sense] with a measure, or the number of cells. */
 enum class Feat(val sense: Sense?, val label: String, val unit: String) {
@@ -102,8 +148,8 @@ enum class Feat(val sense: Sense?, val label: String, val unit: String) {
     CELLS(null, "most antennas in one scan", "antennas"),
 }
 
-/** [placeAt]: where the phone was in a step. */
-fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (Int) -> Place?): Survey {
+/** [placeAt]: where the phone was in a step. [often]: cells were read more often than every 10 s, as on a live page, and count once in each step. */
+fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, often: Boolean = false, placeAt: (Int) -> Place?): Survey {
     val heard = HashMap<String, ArrayList<Pair<Int, Cell>>>()
     val cells = ArrayList<Pair<String?, Int>>()
     val reaches = ArrayList<Int?>()
@@ -123,7 +169,8 @@ fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (I
     }
     val places = HashMap<Int, Place?>()
     fun place(step: Int) = places.getOrPut(step) { placeAt(step) }
-    val antennas = heard.map { (id, all) ->
+    val antennas = heard.map { (id, readings) ->
+        val all = if (often) readings.groupBy { it.first }.values.map { same -> same.maxBy { it.second.power ?: Int.MIN_VALUE } } else readings
         val (step, best) = all.maxBy { it.second.power ?: Int.MIN_VALUE }
         Antenna(id, best.operator, best.channel?.takeIf { !best.modern }?.let(::megahertzOf), best.modern, best.power ?: 0, all.size, at + step * STEP_MS, place(step), best.code,
             all.mapNotNull { it.second.telling }.map(::bustleOf).let { told -> if (told.isEmpty()) emptyList() else Bustle.entries.map { one -> told.count { it == one } } })
@@ -136,11 +183,11 @@ fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (I
         val step = steps.indices.filter { steps[it] != null }.maxByOrNull { steps[it]!! } ?: return@mapNotNull null
         feat.name to Peak(steps[step]!!, step, place(step))
     }.toMap()
-    return Survey(at, over, antennas, cells.map { index[it.first] ?: -1 }, cells.map { it.second }, peaks, spotsOf(reaches, ::place).joinedSpots())
+    return Survey(at, over, antennas, cells.map { index[it.first] ?: -1 }, cells.map { it.second }, peaks, spotsOf(reaches, ::place).joinedSpots(), traces.values.toList())
 }
 
 /** Raise it after changing what is read: all scans are then read again. */
-private const val READ = 3
+private const val READ = 4
 
 /** What [Survey] tells of all scans. files/surveys.json has places, and can be made again from the scans. */
 object Surveys {
@@ -152,11 +199,33 @@ object Surveys {
     private var loaded = false
     private val filling = Mutex()
 
-    suspend fun fill(context: Context, kept: List<Kept>, snaps: List<Snap>) = filling.withLock {
-        if (!loaded) {
-            file.read(context)?.takeIf { it.rules == READ }?.let { state.value = it }
-            loaded = true
+    private fun load(context: Context) {
+        if (loaded) return
+        file.read(context)?.takeIf { it.rules == READ }?.let { state.value = it }
+        loaded = true
+    }
+
+    /** What was measured until this moment while the app was open, so that it is on the page at once. */
+    suspend fun countOpen(context: Context) {
+        OpenTape.cut()
+        filling.withLock {
+            load(context)
+            readOpen(context)
         }
+    }
+
+    private fun readOpen(context: Context) {
+        val files = OpenTape.starts(context, state.value.openUpTo).ifEmpty { return }
+        val scans = Recordings.all.value.map { it.at..it.at + it.length } + History.all.value.map { it.at..it.at + SNAP_MS }
+        files.chunked(10).forEach { some ->
+            val new = some.mapNotNull { at -> OpenTape.logText(context, at)?.let { openSurveyOf(at, it.lineSequence(), scans) } }
+            WholeDays.add(context, new.map { wholeDaysOf(it.at, it.traces) })
+            save(context) { it.withOpen(some.last(), new.map(Survey::bare)) }
+        }
+    }
+
+    suspend fun fill(context: Context, kept: List<Kept>, snaps: List<Snap>) = filling.withLock {
+        load(context)
         // As in NetNames: one that may still go on is read again each time.
         val until = System.currentTimeMillis() - LISTEN_MS - 2 * 60_000
         val done = state.value.long.filter { it.over }.mapTo(HashSet()) { it.at }
@@ -168,21 +237,24 @@ object Surveys {
                 val new = some.mapNotNull { one ->
                     left.value--
                     val text = Recordings.logText(context, one.at) ?: return@mapNotNull null
-                    surveyOf(one.at, one.at < until, { text.lineSequence() }, placesOf(context, one.at))
+                    surveyOf(one.at, one.at < until, { text.lineSequence() }, placeAt = placesOf(context, one.at))
                 }
-                save(context) { old -> old.copy(long = (old.long.filter { it.at !in new.map(Survey::at) } + new).sortedBy { it.at }) }
+                WholeDays.add(context, new.map { wholeDaysOf(it.at, it.traces) })
+                save(context) { old -> old.copy(long = (old.long.filter { it.at !in new.map(Survey::at) } + new.map(Survey::bare)).sortedBy { it.at }) }
             }
             short.chunked(40).forEach { some ->
                 val new = some.mapNotNull { one ->
                     left.value--
                     val text = History.logText(context, one.at) ?: return@mapNotNull null
-                    surveyOf(one.at, true, { text.lineSequence() }, placesOf(context, one.at))
+                    surveyOf(one.at, true, { text.lineSequence() }, placeAt = placesOf(context, one.at))
                 }
-                save(context) { old -> old.copy(shortUpTo = some.last().at, short = (old.short + new.flatMap { it.antennas }).joined(), spots = (old.spots + new.flatMap { it.spots }).joinedSpots()) }
+                WholeDays.add(context, new.map { wholeDaysOf(it.at, it.traces) })
+                save(context) { it.withShort(some.last().at, new.map(Survey::bare)) }
             }
         } finally {
             left.value = 0
         }
+        readOpen(context)
     }
 
     private fun placesOf(context: Context, at: Long): (Int) -> Place? {

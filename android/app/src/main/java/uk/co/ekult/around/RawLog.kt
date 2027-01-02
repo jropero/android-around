@@ -12,7 +12,7 @@ interface Lines {
 
 /**
  * Everything received during a scan, each time it was received, for a later analysis. One line each, parts separated by tabs,
- * times in ms since the start. What repeats (devices, adverts, access points) is written once with a number.
+ * times in ms since the start (below 0: measured a little before it). What repeats (devices, adverts, access points) is written once with a number.
  *
  *     A  number  address  kind  paired  name          a device
  *     D  number  hex                                  what an advert says

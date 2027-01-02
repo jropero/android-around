@@ -26,7 +26,7 @@ class Guest(val at: Long, val key: String, val kind: Kind?, val what: String, va
 
 /** What the short scans have met until [upTo]. [usual]: whether the last of them was at a usual place. */
 @Serializable
-class Guestbook(val upTo: Long = 0, val usual: Boolean = false, val known: Map<String, Met> = emptyMap(), val guests: List<Guest> = emptyList()) {
+class Guestbook(val upTo: Long = 0, val usual: Boolean = false, val known: Map<String, Met> = emptyMap(), val guests: List<Guest> = emptyList(), /** The last file of [OpenTape] that is in it. */ val openUpTo: Long = 0) {
     /** Newest first. */
     fun since(at: Long) = guests.filter { it.at > at }.reversed()
 }
@@ -47,8 +47,8 @@ private fun keysOf(sight: Sight) = if (!sight.recognisable) emptyList() else lis
 private fun keysOf(point: Point) = listOfNotNull(point.ssid.takeIf { it.isNotEmpty() }?.let { "s$it" }, "w${point.bssid}")
 
 /** The sights must not be disguised. Scans must come in the order of their time. */
-fun Guestbook.with(at: Long, sights: List<Sight>, points: List<Point>): Guestbook {
-    if (at <= upTo) return this
+fun Guestbook.with(at: Long, sights: List<Sight>, points: List<Point>, /** Heard while the app was open: it can come later than newer scans. */ open: Boolean = false): Guestbook {
+    if (!open && at <= upTo) return this
     val old = points.count { point -> known["w${point.bssid}"]?.let { at - it.first >= USUAL_MS } == true }
     val usual = if (points.isEmpty()) usual && at - upTo <= SAME_PLACE_MS else old * 2 >= points.size
     val all = HashMap(known)
@@ -58,11 +58,11 @@ fun Guestbook.with(at: Long, sights: List<Sight>, points: List<Point>): Guestboo
         if (keys.isEmpty()) return
         // One name on several addresses, or bands, is one guest.
         if (news && usual && keys.none { it in all }) new += guest(keys.first())
-        for (key in keys) if (now.add(key)) all[key] = all[key].let { Met(it?.first ?: at, at, (it?.times ?: 0) + 1) }
+        for (key in keys) if (now.add(key)) all[key] = all[key].let { Met(minOf(it?.first ?: at, at), maxOf(it?.last ?: at, at), (it?.times ?: 0) + 1) }
     }
     sights.sortedByDescending { it.level }.forEach { sight -> meet(keysOf(sight), isNews(sight)) { Guest(at, it, sight.meaning.kind, sight.meaning.title, sight.name) } }
     points.sortedByDescending { it.level }.forEach { point -> meet(keysOf(point), true) { Guest(at, it, null, if (point.hidden) "Wi-Fi without a name" else "Wi-Fi network", point.ssid.ifEmpty { null }) } }
-    return Guestbook(at, usual, all, guests + new)
+    return if (at > upTo) Guestbook(if (open) upTo else at, usual, all, guests + new, openUpTo) else Guestbook(upTo, this.usual, all, (guests + new).sortedBy { it.at }, openUpTo)
 }
 
 private const val NIGHT_BEGINS = 22
@@ -105,11 +105,20 @@ object Guests {
             loaded = true
         }
         val new = snaps.filter { it.at > state.value.upTo && it.at != Scanner.tapeAt }.sortedBy { it.at }
-        if (new.isEmpty()) return@withLock
-        val book = new.fold(state.value) { book, snap ->
+        val open = OpenTape.starts(context, state.value.openUpTo)
+        if (new.isEmpty() && open.isEmpty()) return@withLock
+        val scans = new.fold(state.value) { book, snap ->
             val recording = History.read(context, snap.at, log = false) ?: return@fold book
             book.with(snap.at, Scanner.explain(context, recording, hide = false).sights, recording.points)
         }
+        // Of these only as much as a short scan hears, or all that passes by would be a newcomer.
+        val book = open.fold(scans) { before, at ->
+            val text = OpenTape.logText(context, at) ?: return@fold before
+            shortsIn(text.lineSequence()).fold(before) { book, from ->
+                val recording = openScanOf(at, text.lineSequence(), from, from + SNAP_MS)
+                book.with(recording.at, Scanner.explain(context, recording, hide = false).sights, recording.points, open = true)
+            }
+        }.let { Guestbook(it.upTo, it.usual, it.known, it.guests, open.lastOrNull() ?: it.openUpTo) }
         state.value = book
         file.write(context, book)
     }

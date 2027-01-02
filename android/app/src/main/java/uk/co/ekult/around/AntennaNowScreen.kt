@@ -1,6 +1,7 @@
 package uk.co.ekult.around
 
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import android.telephony.CellInfo
 import android.telephony.TelephonyManager
 import androidx.compose.foundation.Canvas
@@ -46,7 +47,7 @@ private val CLEANNESS = listOf(-10.0 to "lost", 0.0 to "noisy", 13.0 to "clear",
 private val BUSYNESS = listOf(3.0 to "empty", 6.0 to "quiet", 10.0 to "busy", 13.0 to "full")
 private const val FIRST_NEIGHBOURS = 8
 
-/** The antenna that serves the phone at this moment, and the others it hears. It asks only while on screen, and saves nothing. */
+/** The antenna that serves the phone at this moment, and the others it hears. It asks only while on screen; what it hears goes into [OpenTape]. */
 @SuppressLint("MissingPermission") // checked before the first page
 @Composable
 fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
@@ -61,20 +62,25 @@ fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
         val phone = context.getSystemService(TelephonyManager::class.java)
         val onCells = object : TelephonyManager.CellInfoCallback() {
             override fun onCellInfo(cells: MutableList<CellInfo>) {
+                cells.forEach { OpenTape.line("c", it.timestampMillis, it) }
                 looks = looks.with(lookOf(System.currentTimeMillis(), cells.map { "c\t0\t$it" } + listOfNotNull(mobile?.let { "n\t0\t" + it.parts().joinToString("\t") { part -> part?.toString().orEmpty() } })))
             }
         }
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val watch = MobileWatch(context) { mobile = it }
+            fun write(now: Mobile) = OpenTape.line("n", SystemClock.elapsedRealtime(), *now.parts())
+            OpenTape.use(context, "antennas", true)
+            val watch = MobileWatch(context) { mobile = it; write(it) }
             try {
                 runCatching { watch.start() }
                 while (true) {
                     watch.tell()
+                    watch.now?.let(::write)
                     runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
                     delay(Glimpses.EVERY_MS)
                 }
             } finally {
                 runCatching { watch.stop() }
+                OpenTape.use(context, "antennas", false)
             }
         }
     }

@@ -76,7 +76,8 @@ private fun Begin() {
 @Composable
 private fun KeepUp(kept: List<Kept>, days: List<Snap>) {
     val context = LocalContext.current
-    LaunchedEffect(kept, days) {
+    val opened by OpenTape.complete.collectAsStateWithLifecycle()
+    LaunchedEffect(kept, days, opened) {
         withContext(Dispatchers.IO) {
             // The order matters: twins are joined before anything is counted, and places are looked for among what was counted.
             TwinBook.fill(context)
@@ -88,7 +89,8 @@ private fun KeepUp(kept: List<Kept>, days: List<Snap>) {
         }
     }
     // By itself, as the first time it reads all scans.
-    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { NetNames.fill(context, kept, days) } }
+    LaunchedEffect(kept, days, opened) { withContext(Dispatchers.IO) { NetNames.fill(context, kept, days) } }
+    LaunchedEffect(kept, days, opened) { withContext(Dispatchers.IO) { WifiPast.fill(context, kept, days) } }
 }
 
 /** The way through the pages, and what the open one is about. */
@@ -116,7 +118,7 @@ private fun AllPages() {
     val lastStarts = path.asReversed().firstNotNullOfOrNull(Pages::lastOf)
     val lastKey = lastStarts?.joinToString(",")
     // Behind the page of a recording, everything is about that recording.
-    val chosen = path.asReversed().firstNotNullOfOrNull(Pages::scanOf)?.let { at -> kept.find { it.at == at } ?: days.find { it.at == at }?.kept }
+    val chosen = path.asReversed().firstNotNullOfOrNull(Pages::scanOf)?.let { at -> kept.find { it.at == at } ?: days.find { it.at == at }?.kept ?: Kept(at, LISTEN_MS, 0).takeIf { OpenTape.has(context, at) } }
     val recorded by produceState<Around?>(null, chosen, hidden) {
         value = null
         if (chosen != null) {
@@ -178,8 +180,8 @@ private fun AllPages() {
                     { open(Pages.FILM) }.takeIf { at != null && Pages.FILM !in path }, onRouter, onDevice,
                 )
             }
-            page == Pages.WIFI -> WifiScreen(around, onOpen = onRouter)
-            page == Pages.USE -> WifiScreen(around, usedFirst = true, onOpen = onRouter)
+            page == Pages.WIFI -> WifiScreen(around, onPast = { open(Pages.WIFI_PAST) }, onOpen = onRouter)
+            page == Pages.USE -> WifiScreen(around, usedFirst = true, onPast = { open(Pages.WIFI_PAST) }, onOpen = onRouter)
             page == Pages.SETTINGS -> SettingsScreen()
             page == Pages.RECORDED -> InventoryScreen(done, hidden, open)
             page == Pages.LIVE -> LiveScreen(hidden, open)
@@ -191,10 +193,12 @@ private fun AllPages() {
             page.startsWith(Pages.SATELLITE) -> SatellitePage(about(Pages.SATELLITE), from, back)
             page == Pages.ANTENNAS -> AntennasScreen(hidden) { open(Pages.ANTENNA_NOW) }
             page == Pages.ANTENNA_NOW -> AntennaNowScreen(hidden) { open(Pages.ANTENNAS) }
-            page == Pages.RECORDS -> RecordsScreen(hidden, onScan, done)
+            page == Pages.RECORDS -> RecordsScreen(hidden, onScan, done, days)
             // One that is gone at the chosen moment: what the whole scan knows of it.
             page.startsWith(Pages.DEVICE) -> about(Pages.DEVICE).let { id -> DevicePage(id, if (around.sights.any { it.id == id }) around else whole, from, back) }
-            page.startsWith(Pages.ROUTER) -> RouterPage(about(Pages.ROUTER), around, from, back)
+            page.startsWith(Pages.ROUTER) -> RouterPage(about(Pages.ROUTER), around, from, back) { open(Pages.NETWORK_PAST + familyOf(it)) }
+            page == Pages.WIFI_PAST -> WifiPastScreen { open(Pages.NETWORK_PAST + it) }
+            page.startsWith(Pages.NETWORK_PAST) -> NetworkPastPage(about(Pages.NETWORK_PAST), now, from, back, onNetwork)
             page == Pages.AIRTAGS || page == Pages.KNOWN || page == Pages.ALONG || page == Pages.ALWAYS ||
                 page.startsWith(Pages.KIND) || page.startsWith(Pages.GROUP) -> DeviceList(page, around, onDevice)
 

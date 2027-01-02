@@ -37,9 +37,13 @@ class Stand(@SerialName("t") val at: Long, @SerialName("a") val lat: Double, @Se
 @Serializable
 class WifiMap(
     val longTo: Long = 0, val shortTo: Long = 0, val beacons: Map<String, Beacon> = emptyMap(), val stands: List<Stand> = emptyList(),
-    val tried: Set<Long> = emptySet(), val rules: Int = 1,
+    val tried: Set<Long> = emptySet(), val rules: Int = 1, /** The last file of [OpenTape] that is in it. */ val openTo: Long = 0,
 ) {
-    fun with(scans: List<Recording>, short: Boolean): WifiMap {
+    /** What was heard while the app was open, until [upTo]. */
+    fun withOpen(upTo: Long, scans: List<Recording>) = with(scans, null).let { WifiMap(longTo, shortTo, it.beacons, it.stands, tried, rules, upTo) }
+
+    /** [short]: null for neither sort. */
+    fun with(scans: List<Recording>, short: Boolean?): WifiMap {
         if (scans.isEmpty()) return this
         val all = HashMap(beacons)
         val new = ArrayList(stands)
@@ -52,7 +56,7 @@ class WifiMap(
             listOfNotNull(good.minByOrNull { it.t }, good.maxByOrNull { it.t }).distinct().forEach { new += Stand(scan.at + it.t, it.lat, it.lon) }
         }
         val last = scans.maxOf { it.at }
-        return WifiMap(if (short) longTo else maxOf(longTo, last), if (short) maxOf(shortTo, last) else shortTo, all, new.sortedBy { it.at }, tried, rules)
+        return WifiMap(if (short == false) maxOf(longTo, last) else longTo, if (short == true) maxOf(shortTo, last) else shortTo, all, new.sortedBy { it.at }, tried, rules, openTo)
     }
 
     /** By the access points heard at the same time, the strongest first. Null if too few are known, or if they do not agree. */
@@ -82,7 +86,7 @@ class WifiMap(
         return placeBy(near) ?: placeBy(scan.at + (step?.let(Route::middle) ?: (scan.length / 2)))
     }
 
-    fun hasTried(scans: List<Long>) = WifiMap(longTo, shortTo, beacons, stands, if (rules == RULES) tried + scans else scans.toSet(), RULES)
+    fun hasTried(scans: List<Long>) = WifiMap(longTo, shortTo, beacons, stands, if (rules == RULES) tried + scans else scans.toSet(), RULES, openTo)
 }
 
 private fun List<Double>.middle() = sorted().let { (it[(size - 1) / 2] + it[size / 2]) / 2 }
@@ -108,6 +112,7 @@ object Whereabouts {
         History.all.value.filter { it.at > old.shortTo && isOver(it.at) }.sortedBy { it.at }.chunked(40).forEach { some ->
             new = new.with(some.mapNotNull { History.read(context, it.at, log = false) }, short = true)
         }
+        OpenTape.starts(context, old.openTo).chunked(20).forEach { some -> new = new.withOpen(some.last(), some.mapNotNull { OpenTape.read(context, it) }) }
         val tried = if (new.rules == RULES) new.tried else emptySet()
         val settled = ArrayList<Long>()
         val found = HashMap<Long, Map<String, Place>>()

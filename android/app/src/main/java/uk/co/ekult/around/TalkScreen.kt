@@ -52,7 +52,7 @@ private const val FIRST_TALKERS = 15
 /** A recorded moment: the scan, and the time in it where it ends. */
 data class TalkMoment(val at: Long, val end: Long)
 
-/** The Bluetooth messages of this moment, or of a recorded [moment]: how many, from whom, what for, and in which rhythm. Saves nothing. */
+/** The Bluetooth messages of this moment, or of a recorded [moment]: how many, from whom, what for, and in which rhythm. */
 @Composable
 fun TalkScreen(around: Around, moment: TalkMoment?, onDevice: (String) -> Unit) = Page {
     val context = LocalContext.current

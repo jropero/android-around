@@ -67,6 +67,9 @@ object Pages {
     const val OPEN_WIFI = "open Wi-Fi"
     /** With its name. */
     const val NETWORK = "network "
+    const val WIFI_PAST = "networks until now"
+    /** With its family: see [familyOf]. */
+    const val NETWORK_PAST = "past of "
     const val ALL_TIME = "all time"
     const val WHAT = "what is around"
     const val MAKERS = "makers"
@@ -100,6 +103,8 @@ object Pages {
         page.startsWith(SCAN) -> "the scan"
         page.startsWith(SATELLITE) -> page.removePrefix(SATELLITE)
         page.startsWith(WALK) -> "the walk"
+        page.startsWith(NETWORK) -> page.removePrefix(NETWORK)
+        page.startsWith(NETWORK_PAST) -> page.removePrefix(NETWORK_PAST)
         page.startsWith(LAST) -> "last 10 minutes"
         page.startsWith(FIND) -> speciesOf(page.removePrefix(FIND))?.name.orEmpty()
         page.startsWith(SPECIES) -> speciesOf(page.removePrefix(SPECIES))?.name.orEmpty()
