@@ -74,6 +74,20 @@ fun AntennasScreen(hidden: Boolean, onNow: () -> Unit) = Page {
     Bars(all.groupBy { it.air() }.map { (air, same) -> same.sumOf { it.times }.let { Part(air, it, it * 100.0 / total) } }.sortedByDescending { it.percent })
     Small("How often your phone was on each. Low ones reach far and through walls, high ones carry more but not as far.")
 
+    Heading("quiet or busy")
+    val told = remember(all) { all.withIndex().mapNotNull { (i, one) -> one.mostly()?.let { Triple(i, one, it) } } }
+    if (told.isEmpty()) Small("Not known of any yet: the signal must be clear for that.")
+    else {
+        val kinds = Bustle.entries.filter { kind -> told.any { it.third == kind } }
+        Bars(kinds.map { kind -> told.count { it.third == kind }.let { Part(kind.label, it, it * 100.0 / told.size) } })
+        Small("How ${countOf(told.size, "antenna")} seemed, mostly. A guess from the quality of a clear signal; of the others it cannot be told.")
+        var bustle by rememberSaveable { mutableStateOf<String?>(null) }
+        val kind = kinds.find { it.name == bustle } ?: kinds.last()
+        Chips(kinds, kinds.indexOf(kind), { it.label }) { bustle = it.name }
+        val dots = remember(told, kind) { told.filter { it.third == kind }.mapNotNull { (i, one) -> one.place?.let { Mark(i.toLong(), "${i + 1}", it) } } }
+        key(kind) { PlacesMap(dots, null, hidden, "Where your phone heard them best, by their number in the list below.") }
+    }
+
     Heading("4G or 5G")
     val spots = remember(book) { book.allSpots() }
     if (spots.isEmpty()) Small("Nothing yet: it is recorded since 2 January 2027.")
@@ -110,7 +124,7 @@ private fun CellLine(i: Int, one: Antenna, total: Int, hidden: Boolean, strong: 
         drawRect(Metro.Bar)
         drawRect(Accent.MAGENTA.color, size = Size((size.width * one.times / total).coerceAtLeast(2.dp.toPx()), size.height))
     }
-    Small(listOfNotNull("at best ${one.best} dBm".takeIf { one.best != 0 }, "since ${shortDayText(one.first)}", one.mast?.takeIf { !hidden }?.let { "mast $it" }).joinToString(" · "))
+    Small(listOfNotNull("at best ${one.best} dBm".takeIf { one.best != 0 }, "since ${shortDayText(one.first)}", one.mostly()?.let { "seems ${it.label}" }, one.mast?.takeIf { !hidden }?.let { "mast $it" }).joinToString(" · "))
 }
 
 /** A bar every 10 s: as high as the signal, in the colour of the cell. */

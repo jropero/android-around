@@ -42,6 +42,8 @@ import kotlinx.coroutines.delay
 
 private val STRENGTHS = listOf(-140.0 to "nothing", -115.0 to "weak", -100.0 to "fair", -85.0 to "strong", -50.0 to "best")
 private val CLEANNESS = listOf(-10.0 to "lost", 0.0 to "noisy", 13.0 to "clear", 30.0 to "perfect")
+/** The quality without its minus. */
+private val BUSYNESS = listOf(3.0 to "empty", 6.0 to "quiet", 10.0 to "busy", 13.0 to "full")
 private const val FIRST_NEIGHBOURS = 8
 
 /** The antenna that serves the phone at this moment, and the others it hears. It asks only while on screen, and saves nothing. */
@@ -107,6 +109,19 @@ fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
             Ruler(it.toDouble(), CLEANNESS)
             Small("$it dB above the noise of all the others. A strong signal can still be unclear, where many antennas are heard.")
         }
+    }
+
+    if (cell != null) {
+        Heading("quiet or busy")
+        val quality = qualityNow(looks.all, look.time)
+        val bustle = quality?.let(::bustleOf)
+        Text(bustle?.says ?: "Cannot be told now", fontSize = 24.sp, lineHeight = 30.sp, color = bustle?.let(::bustleColor) ?: Metro.Muted)
+        quality?.let { Ruler(-it.toDouble(), BUSYNESS) }
+        Small(
+            if (quality == null) "The signal must be clear for that, as it often is outside."
+            else "A guess: the more it sends, the lower the quality of its signal, now $quality dB. Your own downloads count too. How many people use it is not told.",
+        )
+        metOf(cell, known)?.antenna?.mostly()?.let { Small("In your scans it was mostly ${it.label}.") }
     }
 
     Heading("4G or 5G")
@@ -208,6 +223,12 @@ private fun NeighbourLine(cell: Cell, met: KnownCell?) = Column(Modifier.fillMax
         drawRect(if (cell.serving) Metro.Strong else Accent.MAGENTA.color, size = Size(size.width * (((cell.power ?: -140) + 140) / 80f).coerceIn(0.01f, 1f), size.height))
     }
 }
+
+fun bustleColor(bustle: Bustle) = when (bustle) {
+    Bustle.QUIET -> Accent.LIME
+    Bustle.SOME -> Accent.YELLOW
+    Bustle.BUSY -> Accent.ORANGE
+}.color
 
 fun reachColor(reach: Reach) = when (reach) {
     Reach.NONE -> Accent.STEEL
