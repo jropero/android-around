@@ -73,6 +73,8 @@ data class Around(
     val raw: Raw? = null,
     /** Only of a recording: what of the collection's list is in it. */
     val finds: List<Find> = emptyList(),
+    /** What is not common, by the id of a sight: only where it is certain. */
+    val rare: Map<String, Species> = emptyMap(),
 )
 
 /**
@@ -186,6 +188,7 @@ object Scanner {
                 route = Route(recording.fixes).takeIf { it.spots.isNotEmpty() },
                 raw = recording.raw?.let { raw -> Raw(raw.levels.mapNotNull { (address, levels) -> ids[address]?.let { it to levels } }.toMap(), raw.pace) },
                 finds = finds,
+                rare = plain.indices.mapNotNull { i -> rareTypeOf(plain[i], names)?.let { sights[i].id to it } }.toMap(),
             )
         }
     }
@@ -196,11 +199,9 @@ object Scanner {
         return withContext(Dispatchers.Default) { tallyOf(around.sights, around.points, names::card) }
     }
 
-    private fun sightFor(heard: Heard, names: Names, explain: Decoder, hide: Boolean) =
-        sightOf(heard, explain, names).let { if (hide) disguise.of(it) else it }
-
     private suspend fun run(context: Context) = coroutineScope {
         val (names, explain) = decoder(context)
+        val rareTypes = RareTypes(names)
         val start = SystemClock.elapsedRealtime()
         tracks.clear()
         bleProblem = null
@@ -244,11 +245,14 @@ object Scanner {
                 val hide = Hide.on.value
                 val problems = listOfNotNull(problemOf(context), bleProblem, wifi.problem)
                 state.value = withContext(Dispatchers.Default) {
+                    val plain = heard.map { sightOf(it, explain, names) }
+                    val sights = if (hide) plain.map(disguise::of) else plain
                     Around(
                         now, start,
-                        heard.map { sightFor(it, names, explain, hide) },
+                        sights,
                         if (hide) points.map(disguise::of) else points,
                         wifi.at, problems,
+                        rare = plain.indices.mapNotNull { i -> rareTypes.of(plain[i])?.let { sights[i].id to it } }.toMap(),
                     )
                 }
                 delay(TICK_MS)

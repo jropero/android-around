@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,27 +37,26 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
-
 private const val MOVE_MS = 240
 
-private enum class Dot(val label: String, val kinds: Set<Kind>) {
-    TAGS("tags", setOf(Kind.LOST, Kind.FINDABLE)),
-    PEOPLE("carried", setOf(Kind.APPLE, Kind.PHONE, Kind.AUDIO, Kind.WEARABLE)),
-    FIXED("things", setOf(Kind.DRONE, Kind.COMPUTER, Kind.SCREEN, Kind.HOME, Kind.BEACON, Kind.INPUT, Kind.MACHINE)),
-    REST("unknown", setOf(Kind.MAKER, Kind.SILENT)),
+/** [sector]: where the dots of this kind are on the street. They keep it, however many they are, so that nothing turns around. */
+private enum class Dot(val label: String, val kinds: Set<Kind>, val sector: Sector) {
+    TAGS("tags", setOf(Kind.LOST, Kind.FINDABLE), Sector(0.66, 0.16)),
+    PEOPLE("carried", setOf(Kind.APPLE, Kind.PHONE, Kind.AUDIO, Kind.WEARABLE), Sector(0.83, 0.36)),
+    FIXED("things", setOf(Kind.DRONE, Kind.COMPUTER, Kind.SCREEN, Kind.HOME, Kind.BEACON, Kind.INPUT, Kind.MACHINE), Sector(0.20, 0.18)),
+    REST("unknown", setOf(Kind.MAKER, Kind.SILENT), Sector(0.39, 0.26)),
     /** No Bluetooth: the boxes of the Wi-Fi network in use, as squares. */
-    OWN("my network", emptySet());
+    OWN("my network", emptySet(), Sector());
 
     val color get() = when (this) {
         TAGS -> Metro.Amber
@@ -73,25 +73,11 @@ private enum class Dot(val label: String, val kinds: Set<Kind>) {
 
 fun colorOf(sight: Sight) = Dot.of(sight).color
 
-/** From 0 (next to the phone) to 1 (hardly heard). */
-private fun farness(level: Int) = ((-level - 40) / 55f).coerceIn(0.1f, 1f)
-
-/** Always the same for one device: the real direction is not known. */
-private fun angleOf(id: String) = ((id.hashCode() * -0x61c88647) ushr 8) / (1 shl 24).toDouble() * 2 * PI
-
-private fun spot(sight: Sight, size: Size) = spot(sight.id, sight.level, size)
-
-private fun spot(id: String, level: Int, size: Size): Offset {
-    val reach = farness(level) * size.minDimension / 2 * 0.94f
-    val angle = angleOf(id)
-    return Offset(size.width / 2 + (reach * cos(angle)).toFloat(), size.height / 2 + (reach * sin(angle)).toFloat())
-}
-
 /** Another of its points can be the nearest one at any time: the mark must not jump for that. */
 private val Router.mark get() = "box " + points.minOf { it.bssid }
 
 /** A change from what was there before to what is there now. */
-private class Move(val before: Map<String, Sight>, val now: List<Sight>) {
+private class Move(val before: Map<String, Sight>, val now: List<Sight>, val from: Map<String, BlipAt>, val to: Map<String, BlipAt>) {
     val progress = Animatable(0f)
 }
 
@@ -103,8 +89,19 @@ fun RadarScreen(around: Around, onRouter: (String) -> Unit, onOpen: (String) -> 
     val own = remember(around.points) { ownOf(around.points) }
     val boxes = if (only == null || only == Dot.OWN) own else emptyList()
     val sights = remember(shown) { byDistance(shown) }
+    // Chosen once by how many there are, then only by a tap: it must not change while one looks at it.
+    var street by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(around.sights.isEmpty()) { if (street == null && around.sights.isNotEmpty()) street = around.sights.size > CROWD }
+    val rare = remember(shown, around.rare) {
+        shown.mapNotNull { sight -> around.rare[sight.id]?.let { sight to it } }.sortedWith(compareBy({ -it.second.grade.ordinal }, { -it.first.level }, { it.first.id }))
+    }
     LazyColumn(Modifier.fillMaxSize().safeDrawingPadding(), contentPadding = PaddingValues(GUTTER, 16.dp)) {
-        item { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { Title("radar"); Radar(around, shown, own, boxes, only, { only = it }, onRouter, onOpen) } }
+        item { Column(verticalArrangement = Arrangement.spacedBy(18.dp)) { Title("radar"); Radar(around, shown, own, boxes, street == true, { street = it }, only, { only = it }, onRouter, onOpen) } }
+        // Also those that the radar does not show now, as they are not among the nearest.
+        if (rare.isNotEmpty()) {
+            item { Box(Modifier.padding(top = 18.dp)) { Heading("not so common") } }
+            items(rare, { "rare " + it.first.id }) { (sight, type) -> RareLine(sight, type) { onOpen(sight.id) } }
+        }
         if (boxes.isNotEmpty()) {
             item { Box(Modifier.padding(top = 18.dp)) { Heading("my network") } }
             items(boxes, { it.mark }) { box -> BoxLine(box) { onRouter(box.id) } }
@@ -132,6 +129,16 @@ private fun DeviceLine(sight: Sight, onClick: () -> Unit) = Row(
     Text(distanceText(sight.level).removePrefix("about "), fontSize = 16.sp, color = Metro.Muted, maxLines = 1)
 }
 
+/** What it is, how rare that is in the world, and how far away. */
+@Composable
+private fun RareLine(sight: Sight, type: Species, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().tap(onClick = onClick).heightIn(min = 48.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+) {
+    Canvas(Modifier.size(12.dp)) { drawCircle(type.grade.color) }
+    Text(type.name, Modifier.weight(1f), fontSize = 18.sp, color = if (type.grade >= Grade.RARE) Metro.Strong else Metro.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text("${type.grade.label}, ${distanceText(sight.level).removePrefix("about ")}", fontSize = 16.sp, color = Metro.Muted, maxLines = 1)
+}
+
 /** No metres: the signals of Wi-Fi do not give any that make sense. */
 @Composable
 private fun BoxLine(box: Router, onClick: () -> Unit) = Row(
@@ -147,60 +154,137 @@ private fun BoxLine(box: Router, onClick: () -> Unit) = Row(
 @Composable
 private fun Radar(
     around: Around, shown: List<Sight>, own: List<Router>, boxes: List<Router>,
-    only: Dot?, onOnly: (Dot?) -> Unit, onRouter: (String) -> Unit, onOpen: (String) -> Unit,
+    street: Boolean, onStreet: (Boolean) -> Unit, only: Dot?, onOnly: (Dot?) -> Unit, onRouter: (String) -> Unit, onOpen: (String) -> Unit,
 ) {
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
-    val sights by rememberUpdatedState(shown)
-    val squares by rememberUpdatedState(boxes)
-    val last = remember { arrayOf<List<Sight>>(emptyList()) }
-    val move = remember(shown) { Move(last[0].associateBy { it.id }, shown).also { last[0] = shown } }
-    LaunchedEffect(move) { move.progress.animateTo(1f, tween(MOVE_MS)) }
     val measurer = rememberTextMeasurer(cacheSize = 256)
     val style = LocalTextStyle.current.copy(fontSize = 12.sp, color = Metro.Ink)
-    Canvas(
-        Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = "Radar with ${shown.size} devices" + if (boxes.isEmpty()) "" else " and ${if (boxes.size == 1) "1 box" else "${boxes.size} boxes"} of your network" }
-            .pointerInput(Unit) {
-                detectTapGestures { tap ->
-                    val area = Size(size.width.toFloat(), size.height.toFloat())
-                    val spots = sights.map { it.id to spot(it, area) } + squares.map { it.mark to spot(it.mark, it.nearest.level, area) }
-                    picked = spots.map { (id, at) -> id to (at - tap).getDistance() }.filter { it.second < 32.dp.toPx() }.minByOrNull { it.second }?.first
-                }
-            },
-    ) {
-        val t = move.progress.value
-        val centre = Offset(size.width / 2, size.height / 2)
-        listOf(1 / 3f, 2 / 3f, 1f).forEach { drawCircle(Metro.Faint, size.minDimension / 2 * 0.94f * it, centre, 0.5f, Stroke(1.dp.toPx())) }
-        drawCircle(Metro.Ink, 4.dp.toPx(), centre)
-        val ids = move.now.mapTo(HashSet()) { it.id }
-        val gone = move.before.values.filter { it.id !in ids }
-        // The unknown first, so that the others are on top.
-        for (sight in (gone + move.now).sortedByDescending { Dot.of(it).ordinal }) {
-            val old = move.before[sight.id]
-            val alpha = if (sight.id !in ids) 1 - t else if (old == null) t else 1f
-            if (alpha <= 0f) continue
-            val to = spot(sight, size)
-            val at = if (old == null) to else spot(old, size).let { it + (to - it) * t }
-            val half = (if (sight.recognisable) 7 else 5).dp.toPx()
-            drawCircle(Dot.of(sight).color, half, at, alpha)
-            if (sight.id == picked) drawCircle(Metro.Ink, half + 6.dp.toPx(), at, alpha, Stroke(2.dp.toPx()))
-        }
-        // All names, also on top of each other (the user asked for it): the nearest are drawn last. Without anything to say, no label.
-        move.now.filter { it.name != null || it.meaning.kind != Kind.SILENT || it.id == picked }
-            .sortedWith(compareBy({ it.id == picked }, { it.level })).forEach { sight ->
-                val text = measurer.measure(if (sight.meaning.airTag) "AirTag" else sight.title.take(18), style, maxLines = 1)
-                val dot = spot(sight, size)
-                val left = (dot.x - text.size.width / 2).coerceIn(0f, size.width - text.size.width)
-                val top = (dot.y + 6.dp.toPx()).coerceAtMost(size.height - text.size.height)
-                drawText(text, topLeft = Offset(left, top))
+    val loud = style.copy(fontSize = 14.sp, color = Metro.Strong)
+    val tiny = style.copy(fontSize = 11.sp, color = Metro.Muted)
+    val spread = remember(street) { Spread() }
+    val last = remember { arrayOf<Move?>(null) }
+    val zoomed = remember(street, only) { arrayOf<Zoom?>(null) }
+    val seen = remember(shown, street) { if (street) shown else nearest(shown) }
+    val zoom = remember(seen, boxes, street, only) {
+        if (street) Zoom() else Zoom.on(if (only == Dot.OWN) boxes.map { it.nearest.level } else seen.map { it.level }, zoomed[0]).also { zoomed[0] = it }
+    }
+    val squares = remember(boxes, zoom) { boxes.filter { zoom.has(it.nearest.level) } }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(24.dp)) {
+        listOf(false to "near", true to "street").forEach { (one, word) ->
+            Box(Modifier.tap(label = "show as $word") { picked = null; onStreet(one) }.semantics { selected = street == one }.heightIn(min = 48.dp), Alignment.CenterStart) {
+                Text(word, fontSize = 26.sp, color = if (street == one) Metro.Ink else Metro.Muted)
             }
-        for (box in boxes) {
-            val at = spot(box.mark, box.nearest.level, size)
-            val half = 8.dp.toPx()
-            drawRect(Dot.OWN.color, at - Offset(half, half), Size(half * 2, half * 2))
-            if (box.mark == picked) drawCircle(Metro.Ink, half + 8.dp.toPx(), at, style = Stroke(2.dp.toPx()))
-            val text = measurer.measure(nameOf(box).take(18), style, maxLines = 1)
-            drawText(text, topLeft = Offset((at.x - text.size.width / 2).coerceIn(0f, size.width - text.size.width), (at.y + half).coerceAtMost(size.height - text.size.height)))
         }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        val side = constraints.maxWidth.toFloat()
+        val density = LocalDensity.current
+        fun gradeOf(sight: Sight) = around.rare[sight.id]?.grade ?: Grade.COMMON
+        fun styleOf(sight: Sight) = if (gradeOf(sight) >= Grade.RARE) loud else style
+        /** On the street the near ones are large and the far ones small, for some depth. What is rare is large everywhere. */
+        fun halfOf(sight: Sight) = with(density) {
+            val usual = if (sight.recognisable) 7f else 5f
+            val grade = gradeOf(sight)
+            when {
+                grade >= Grade.RARE -> 10f
+                grade == Grade.UNCOMMON -> 8f
+                street -> usual * (1.3f - 0.85f * farness(sight.level))
+                else -> usual
+            }.dp.toPx()
+        }
+        fun lightOf(sight: Sight) = if (!street || gradeOf(sight) > Grade.COMMON) 1f else 1.15f - 0.65f * farness(sight.level)
+        val boxHalf = with(density) { 8.dp.toPx() }
+        // At the lower right of each circle, on its line.
+        val scale = remember(zoom, side, density) {
+            zoom.circles.mapNotNull { circle ->
+                val words = measurer.measure("${circle.metres ?: return@mapNotNull null} m", tiny, maxLines = 1)
+                val at = side / 2 + side / 2 * Spread.REACH * zoom.partOf(circle) * 0.7071f
+                words to Area(at - words.size.width / 2f, at - words.size.height / 2f, at + words.size.width / 2f, at + words.size.height / 2f)
+            }
+        }
+        val move = remember(seen, squares, zoom, street, around.rare, side, density) {
+            val close = if (street) nearest(seen, NAMED).mapTo(HashSet()) { it.id } else null
+            val marks = squares.map {
+                val words = measurer.measure(cut(nameOf(it)), style, maxLines = 1).size
+                Blip(it.mark, zoom.partOf(it.nearest.level), boxHalf, words.width.toFloat(), 3, height = words.height.toFloat())
+            } + seen.map { sight ->
+                val grade = gradeOf(sight)
+                // Without anything to say, no name.
+                val says = (sight.name != null || sight.meaning.kind != Kind.SILENT || grade > Grade.COMMON) &&
+                    (close == null || sight.id in close || grade > Grade.COMMON || sight.meaning.airTag)
+                val words = if (says) measurer.measure(radarNameOf(sight, around.rare[sight.id]), styleOf(sight), maxLines = 1).size else null
+                Blip(
+                    sight.id, zoom.partOf(sight.level), halfOf(sight), words?.width?.toFloat() ?: 0f,
+                    first = if (grade >= Grade.RARE) 4 else if (grade == Grade.UNCOMMON || sight.meaning.airTag) 2 else if (sight.name != null) 1 else 0,
+                    sector = if (street && only == null) Dot.of(sight).sector else Sector(), height = words?.height?.toFloat() ?: 0f,
+                )
+            }
+            Move(last[0]?.now.orEmpty().associateBy { it.id }, seen, last[0]?.to.orEmpty(), spread.place(marks, side, scale.map { it.second })).also { last[0] = it }
+        }
+        LaunchedEffect(move) { move.progress.animateTo(1f, tween(MOVE_MS)) }
+        val places by rememberUpdatedState(move.to)
+        Canvas(
+            Modifier.fillMaxSize().semantics { contentDescription = "Radar with ${seen.size} devices" + if (squares.isEmpty()) "" else " and ${if (squares.size == 1) "1 box" else "${squares.size} boxes"} of your network" }
+                .pointerInput(Unit) {
+                    detectTapGestures { tap ->
+                        picked = places.map { (id, at) -> id to (Offset(at.x, at.y) - tap).getDistance() }.filter { it.second < 32.dp.toPx() }.minByOrNull { it.second }?.first
+                    }
+                },
+        ) {
+            val t = move.progress.value
+            val edge = size.minDimension / 2 * Spread.REACH
+            zoom.circles.forEach { circle ->
+                drawCircle(Metro.Faint, edge * zoom.partOf(circle), center, 0.5f, Stroke(1.dp.toPx()))
+            }
+            scale.forEach { (words, area) ->
+                drawRect(Metro.Paper, Offset(area.left, area.top), Size(area.right - area.left, area.bottom - area.top))
+                drawText(words, topLeft = Offset(area.left, area.top))
+            }
+            drawCircle(Metro.Ink, 4.dp.toPx(), center)
+            fun at(id: String): Offset? {
+                val to = (move.to[id] ?: move.from[id])?.let { Offset(it.x, it.y) } ?: return null
+                val from = move.from[id]?.let { Offset(it.x, it.y) } ?: to
+                return from + (to - from) * t
+            }
+            /** Next to its mark, also on the way. The chosen one has its name always, on top of whatever is there. */
+            fun name(id: String, text: String, look: TextStyle = style) {
+                val place = move.to[id] ?: return
+                val at = at(id) ?: return
+                if (!place.named && id != picked) return
+                val words = measurer.measure(text, look, maxLines = 1)
+                val corner = Offset(
+                    (at.x + place.left - place.x).coerceIn(0f, maxOf(0f, size.width - words.size.width)),
+                    (at.y + place.top - place.y).coerceIn(0f, size.height - words.size.height),
+                )
+                if (!place.named) drawRect(Metro.Paper, corner, Size(words.size.width.toFloat(), words.size.height.toFloat()), 0.8f)
+                drawText(words, topLeft = corner)
+            }
+            val ids = move.now.mapTo(HashSet()) { it.id }
+            val gone = move.before.values.filter { it.id !in ids }
+            // The unknown first, so that the others are on top.
+            for (sight in (gone + move.now).sortedWith(compareBy({ gradeOf(it) }, { -Dot.of(it).ordinal }))) {
+                val alpha = if (sight.id !in ids) 1 - t else if (sight.id !in move.before) t else 1f
+                if (alpha <= 0f) continue
+                val at = at(sight.id) ?: continue
+                val half = halfOf(sight)
+                val grade = gradeOf(sight)
+                if (grade >= Grade.RARE) drawCircle(grade.color, half + 7.dp.toPx(), at, alpha * 0.35f)
+                drawCircle(Dot.of(sight).color, half, at, alpha * lightOf(sight).coerceIn(0.4f, 1f))
+                if (grade > Grade.COMMON) drawCircle(grade.color, half + (if (grade >= Grade.RARE) 4 else 2).dp.toPx(), at, alpha, Stroke(2.dp.toPx()))
+                if (sight.id == picked) drawCircle(Metro.Ink, half + 9.dp.toPx(), at, alpha, Stroke(2.dp.toPx()))
+            }
+            for (box in squares) {
+                val at = at(box.mark) ?: continue
+                drawRect(Dot.OWN.color, at - Offset(boxHalf, boxHalf), Size(boxHalf * 2, boxHalf * 2))
+                if (box.mark == picked) drawCircle(Metro.Ink, boxHalf + 8.dp.toPx(), at, style = Stroke(2.dp.toPx()))
+                name(box.mark, cut(nameOf(box)))
+            }
+            move.now.sortedBy { it.id == picked }.forEach { name(it.id, radarNameOf(it, around.rare[it.id]), styleOf(it)) }
+        }
+    }
+    val more = shown.size - seen.size
+    if (more > 0) {
+        Box(Modifier.tap(label = "show all, as on the street") { picked = null; onStreet(true) }.heightIn(min = 48.dp), Alignment.CenterStart) { Small("+ $more further away ›", Metro.Ink) }
     }
     val counts = around.sights.groupingBy(Dot::of).eachCount()
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp)) {
@@ -237,11 +321,11 @@ private fun Radar(
     } else if (picked != null && around.moment) {
         Small("The one you tapped is not heard at this moment.")
     } else if (only == Dot.OWN) {
-        Small((if (own.isEmpty()) "This phone uses no Wi-Fi network now." else "The boxes of the Wi-Fi network this phone uses, also others with its name.") +
-            " Which devices have joined it cannot be heard. Tap \"my network\" again to see all.")
+        Small((if (own.isEmpty()) "This phone uses no Wi-Fi network now." else "The boxes of the Wi-Fi network in use.") +
+            " Who has joined it cannot be heard. Tap again to see all.")
     } else if (only != null) {
-        Small("Only ${only.label} are shown. Tap \"${only.label}\" again to see all.")
+        Small("Only ${only.label}. Tap again to see all.")
     } else {
-        Small("Tap a dot for more about it. Closer to the middle is a stronger signal. The direction is not known: each device just gets its own. Large dots can be recognised again. Tap a word above to see only those.")
+        Small((if (more > 0) "The $NEAR nearest. " else "") + "Metres are rough, the direction is not known. A ring: not so common.")
     }
 }

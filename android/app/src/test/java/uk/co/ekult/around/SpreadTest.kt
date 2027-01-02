@@ -1,0 +1,112 @@
+package uk.co.ekult.around
+
+import kotlin.math.abs
+import kotlin.math.hypot
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SpreadTest {
+    private val side = 980f
+    private fun marks(n: Int) = List(n) { Blip("device $it", farness(-62 - it * 37 % 40), 12f, 200f, first = if (it % 10 == 0) 1 else 0, height = 40f) }
+    private fun BlipAt.meets(o: BlipAt) = abs(left - o.left) < 200 && abs(top - o.top) < 40
+    private fun sight(name: String?, vararg adverts: String) =
+        sightOf(Heard("C0:00:00:00:00:01", AddressKind.STATIC, name, false, true, -90, 0, 0, 1, adverts.map { Advert(it.hexToByteArray()) }, emptyList()), Decoder(Names.NONE), Names.NONE)
+
+    @Test
+    fun `a few all have a name, and none covers another`() {
+        val places = Spread().place(marks(20), side).values.toList()
+        assertTrue(places.all { it.named })
+        for (a in places) for (b in places) if (a !== b) assertTrue(!a.meets(b))
+    }
+
+    @Test
+    fun `in a crowd no dots and no names cover each other, and the first have theirs`() {
+        val marks = marks(100)
+        val places = Spread().place(marks, side)
+        assertEquals(100, places.size)
+        val all = places.values.toList()
+        for (a in all) for (b in all) if (a !== b) {
+            assertTrue(hypot(a.x - b.x, a.y - b.y) >= 20f)
+            if (a.named && b.named) assertTrue(!a.meets(b))
+        }
+        assertTrue(marks.filter { it.first > 0 }.all { places.getValue(it.id).named })
+    }
+
+    @Test
+    fun `the way to the middle tells the signal`() {
+        val marks = marks(60)
+        val places = Spread().place(marks, side)
+        for (mark in marks) {
+            val at = places.getValue(mark.id)
+            assertEquals(mark.part * side / 2 * Spread.REACH, hypot(at.x - side / 2, at.y - side / 2), 0.5f)
+        }
+    }
+
+    @Test
+    fun `nothing moves while nothing changes`() {
+        val spread = Spread()
+        val marks = marks(20)
+        val one = spread.place(marks, side)
+        val two = spread.place(marks, side)
+        for ((id, at) in one) assertEquals(at.x, two.getValue(id).x, 0.5f)
+    }
+
+    @Test
+    fun `nothing is put where the metres are written`() {
+        val taken = Area(600f, 600f, 660f, 640f)
+        val marks = marks(40)
+        for (at in Spread().place(marks, side, listOf(taken)).values) {
+            if (at.named) assertTrue(!taken.meets(Area(at.left, at.top, at.left + 200, at.top + 40)) && !taken.meets(Area(at.x - 12, at.y - 12, at.x + 12, at.y + 12)))
+        }
+    }
+
+    @Test
+    fun `each stays in its sector`() {
+        val marks = List(300) { Blip("device $it", farness(-75 - it % 25), 5f, 0f, sector = Sector(0.0, 0.25), height = 40f) }
+        // The first quarter: to the right and below the middle.
+        assertTrue(Spread().place(marks, side).values.all { it.x >= side / 2 - 0.5f && it.y >= side / 2 - 0.5f })
+    }
+
+    @Test
+    fun `a weaker signal is never nearer, and each circle is at its signal`() {
+        val all = (-30 downTo -115).map(::farness)
+        assertTrue(all.zipWithNext().all { (a, b) -> b >= a })
+        for (circle in CIRCLES) assertEquals(circle.part, farness(circle.level), 0.001f)
+    }
+
+    @Test
+    fun `near ones fill the radar, and the zoom does not go to and fro`() {
+        val near = Zoom.on(listOf(-50, -74), null)
+        assertEquals(-75, near.circles.last().level)
+        assertEquals(1f, near.partOf(-75), 0.001f)
+        val wider = Zoom.on(listOf(-50, -76), near)
+        assertEquals(-83, wider.circles.last().level)
+        assertSame(wider, Zoom.on(listOf(-50, -74), wider))
+        assertEquals(-75, Zoom.on(listOf(-50, -70), wider).circles.last().level)
+    }
+
+    @Test
+    fun `rare is what it certainly is, and common things are not`() {
+        // A company number alone is one sign, with the name two.
+        assertEquals("wilo", rareTypeOf(sight("Wilo-Test", "05ff8c010102"), Names.NONE)?.id)
+        assertNull(rareTypeOf(sight(null, "05ff8c010102"), Names.NONE))
+        assertNull(rareTypeOf(sight(null, "07ff4c0012020002"), Names.NONE))
+        val types = RareTypes(Names.NONE)
+        assertNull(types.of(sight(null, "05ff8c010102")))
+        assertEquals("wilo", types.of(sight("Wilo-Test", "05ff8c010102"))?.id)
+    }
+
+    @Test
+    fun `names in the radar are short`() {
+        // Nearby info of an Apple device, which does not say which one it is.
+        assertEquals("Apple", radarNameOf(sight(null, "0aff4c0010050102030405")))
+        assertEquals("WH-TEST", radarNameOf(sight("LE_WH-TEST")))
+        assertEquals("Testo Q1", radarNameOf(sight("[TV] Testo Q1")))
+        assertEquals("Wilo pump", radarNameOf(sight("Wilo-Test 40"), speciesOf("wilo")))
+        assertEquals("LE", radarNameOf(sight("LE")))
+        assertEquals("A very long n…", radarNameOf(sight("A very long name of a lamp")))
+    }
+}

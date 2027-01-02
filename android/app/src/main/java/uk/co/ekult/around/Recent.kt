@@ -79,7 +79,7 @@ class Recent(val around: Around, val parts: List<Part>) {
             val mergedPoints = pointMeta.map { (id, point) -> point.copy(levels = pointLevels.getValue(id).toList()) }
             val around = Around(
                 at = virtual, since = 0, sights = mergedSights, points = mergedPoints,
-                wifiAt = virtual.takeIf { mergedPoints.isNotEmpty() }, recorded = true, moment = false,
+                wifiAt = virtual.takeIf { mergedPoints.isNotEmpty() }, recorded = true, rare = arounds.fold(emptyMap()) { all, one -> all + one.rare }, moment = false,
             )
             return Recent(around, parts)
         }
