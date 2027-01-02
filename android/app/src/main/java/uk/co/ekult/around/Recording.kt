@@ -1,6 +1,7 @@
 package uk.co.ekult.around
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -8,6 +9,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,14 +92,16 @@ fun recordingOf(text: String): Recording? = runCatching {
 
 /** What the name of a file says, so that the list does not have to read them all. */
 data class Kept(val at: Long, val length: Long, val devices: Int) {
-    val file get() = "$at-$length-$devices.json"
+    /** Until 2 Jan 2027 they were not compressed: [pack] does it with those. */
+    val plain get() = "$at-$length-$devices.json"
+    val file get() = "$plain.gz"
     val whenText get() = whenText(at)
     val day: LocalDate get() = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).toLocalDate()
 
     companion object {
         fun of(name: String): Kept? {
-            val parts = name.removeSuffix(".json").split("-").map { it.toLongOrNull() ?: return null }
-            return if (parts.size == 3 && name.endsWith(".json")) Kept(parts[0], parts[1], parts[2].toInt()) else null
+            val parts = name.removeSuffix(".gz").removeSuffix(".json").split("-").map { it.toLongOrNull() ?: return null }
+            return if (parts.size == 3 && (name.endsWith(".json") || name.endsWith(".json.gz"))) Kept(parts[0], parts[1], parts[2].toInt()) else null
         }
     }
 }
@@ -105,6 +109,37 @@ data class Kept(val at: Long, val length: Long, val devices: Int) {
 /** The ones to show, newest first; of one that was saved several times while it ran, the longest. */
 fun keptOf(names: List<String>): List<Kept> = names.mapNotNull(Kept::of)
     .sortedWith(compareBy({ -it.at }, { -it.length })).distinctBy { it.at }
+
+/** What may go: a save that was cut off, and what a longer save of the same scan replaced. Never a log, nor the only copy of a scan. */
+fun leftOver(names: List<String>, kept: List<Kept>): List<String> = names.filter { name -> name == "new" || Kept.of(name)?.let { it !in kept } == true }
+
+private fun unzipped(file: File): ByteArray = GZIPInputStream(file.inputStream()).use { it.readBytes() }
+
+/** Null if it cannot be read. While [pack] works, either file can be the one that is there. */
+fun savedText(folder: File, kept: Kept): String? = sequenceOf(kept.file, kept.plain, kept.file).firstNotNullOfOrNull { name ->
+    runCatching { File(folder, name).let { if (name == kept.plain) it.readBytes() else unzipped(it) }.decodeToString() }.getOrNull()
+}
+
+/** Written to the disk, and only then in its place. */
+private fun zip(folder: File, name: String, data: ByteArray, isGood: (File) -> Boolean = { true }): Boolean {
+    val new = File(folder, "new")
+    new.outputStream().use { out ->
+        GZIPOutputStream(out).run { write(data); finish() }
+        out.fd.sync()
+    }
+    return isGood(new) && new.renameTo(File(folder, name))
+}
+
+/** Compresses one that is not yet. The old file goes only when the new one, read again, has every byte of it. */
+fun pack(folder: File, name: String): Boolean {
+    val old = File(folder, name)
+    val kept = Kept.of(name)?.takeIf { it.plain == name } ?: return false
+    val data = old.readBytes()
+    val packed = File(folder, kept.file)
+    fun isSame(file: File) = runCatching { unzipped(file).contentEquals(data) }.getOrDefault(false)
+    val done = if (packed.exists()) isSame(packed) else zip(folder, kept.file, data, ::isSame)
+    return done && old.delete()
+}
 
 /** The scan of another [day] that began nearest to the same time of day as [from], to compare. */
 fun List<Kept>.nearestOn(day: LocalDate, from: Kept): Kept? {
@@ -125,14 +160,22 @@ object Recordings {
         // Until 31 Dec 2026 there was only one, always in the same file.
         val old = File(context.filesDir, "recording.json")
         if (old.exists()) {
-            val moved = recordingOf(old.readText())?.let { old.renameTo(File(folder, it.kept.file)) }
+            val moved = recordingOf(old.readText())?.let { old.renameTo(File(folder, it.kept.plain)) }
             if (moved != false) old.delete()
         }
-        val kept = keptOf(folder.list().orEmpty().toList())
-        val names = kept.map { it.file }.toSet()
-        // Only what a longer save of the same scan replaced, and a save that was cut off. Never a log, also without its scan.
-        folder.listFiles()?.filter { it.name !in names && (it.name == "new" || Kept.of(it.name) != null) }?.forEach { it.delete() }
+        val names = folder.list().orEmpty().toList()
+        val kept = keptOf(names)
+        leftOver(names, kept).forEach { File(folder, it).delete() }
         state.value = kept
+    }
+
+    /** One at a time, so that a scan that is being saved does not wait for all. */
+    fun packAll(context: Context) {
+        val folder = folder(context)
+        val done = folder.list().orEmpty().filter { Kept.of(it)?.plain == it }.sorted().map { name ->
+            synchronized(this) { runCatching { pack(folder, name) }.onFailure { Log.w("Around", "a scan was not compressed", it) }.getOrDefault(false) }
+        }
+        if (done.isNotEmpty()) Log.i("Around", "compressed ${done.count { it }} of ${done.size} scans")
     }
 
     fun openLog(context: Context, at: Long) = RawLog(File(folder(context), "$at$LOG"), at)
@@ -141,15 +184,13 @@ object Recordings {
 
     /** [log]: also what its raw log adds, which takes longer. */
     fun read(context: Context, at: Long, log: Boolean = true): Recording? =
-        state.value.find { it.at == at }?.let { runCatching { recordingOf(File(folder(context), it.file).readText()) }.getOrNull() }
+        state.value.find { it.at == at }?.let { savedText(folder(context), it)?.let(::recordingOf) }
             ?.let { if (log) it.withLog(File(folder(context), "$at$LOG")) else it }
 
     /** Whole or not at all: Android may stop the app in the middle. Takes the place of what was saved earlier of the same one. */
     @Synchronized
     fun save(context: Context, recording: Recording) {
         val folder = folder(context)
-        val new = File(folder, "new")
-        new.writeText(recording.toText())
-        if (new.renameTo(File(folder, recording.kept.file))) load(context)
+        if (zip(folder, recording.kept.file, recording.toText().encodeToByteArray())) load(context)
     }
 }

@@ -184,14 +184,14 @@ def normalise_device(raw):
 
 def load_snapshots(folder):
     short, long = [], []
-    for sub, into, pattern, zipped in (("history", short, "*.json.gz", True), ("recordings", long, "*.json", False)):
+    for sub, into, pattern in (("history", short, "*.json*"), ("recordings", long, "*.json*")):
         directory = folder / sub
         if not directory.is_dir():
             continue
         seen = {}
         for path in sorted(directory.glob(pattern)):
             try:
-                data = gzip.decompress(path.read_bytes()) if zipped else path.read_bytes()
+                data = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
                 obj = json.loads(data)
                 if "at" not in obj:
                     continue

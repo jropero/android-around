@@ -49,13 +49,13 @@ def band(freq):
 
 def around_scans(folder):
     found = []
-    for sub, pattern, zipped, long_scan in (("history", "*.json.gz", True, False), ("recordings", "*.json", False, True)):
+    for sub, pattern, long_scan in (("history", "*.json*", False), ("recordings", "*.json*", True)):
         directory = folder / sub
         if not directory.is_dir():
             continue
         for path in sorted(directory.glob(pattern)):
             try:
-                obj = json.loads(gzip.decompress(path.read_bytes()) if zipped else path.read_bytes())
+                obj = json.loads(gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes())
                 if "at" not in obj:
                     continue
             except Exception:

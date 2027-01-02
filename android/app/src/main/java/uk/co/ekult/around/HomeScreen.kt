@@ -41,6 +41,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -110,6 +111,7 @@ fun HomeScreen() {
             Walks.load(context)
             News.load(context)
         }
+        launch(Dispatchers.IO) { Recordings.packAll(context) }
         ListenService.goOn(context)
         if (History.isOn(context)) HistoryService.start(context)
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {

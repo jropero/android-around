@@ -163,8 +163,8 @@ def main():
     if source.resolve() == target.resolve():
         sys.exit("The copies need another folder.")
     target.mkdir(parents=True, exist_ok=True)
-    for file in sorted(source.glob("*.json")):
-        scan = json.loads(file.read_text())
+    for file in sorted(source.glob("*.json*")):
+        scan = json.loads(gzip.decompress(file.read_bytes()) if file.suffix == ".gz" else file.read_bytes())
         start, new = scan["at"], scan["at"] + SHIFT
         scan["at"] = new
         for d in scan["devices"]:
@@ -178,7 +178,7 @@ def main():
             move = mover((scan["fixes"][0]["lat"], scan["fixes"][0]["lon"]))
             for f in scan["fixes"]:
                 f["lat"], f["lon"] = move(f["lat"], f["lon"])
-        (target / f"{new}-{scan['length']}-{len(scan['devices'])}.json").write_text(json.dumps(scan))
+        (target / f"{new}-{scan['length']}-{len(scan['devices'])}.json.gz").write_bytes(gzip.compress(json.dumps(scan).encode()))
         raw = source / f"{start}.log.gz"
         if raw.exists():
             log(raw, target / f"{new}.log.gz", new)

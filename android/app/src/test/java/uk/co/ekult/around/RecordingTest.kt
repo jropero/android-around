@@ -1,11 +1,15 @@
 package uk.co.ekult.around
 
+import java.io.File
+import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecordingTest {
@@ -35,6 +39,35 @@ class RecordingTest {
         val names = listOf("${2 * day}-600000-5.json", "${7 * day}-60000-3.json", "${7 * day}-120000-4.json", "${day / 2}-600000-9.json", "new", "x-1-2.json")
         assertEquals(listOf(Kept(7 * day, 120_000, 4), Kept(2 * day, 600_000, 5), Kept(day / 2, 600_000, 9)), keptOf(names))
         assertEquals(recording.kept, Kept.of(recording.kept.file))
+    }
+
+    @Test fun neverTheOnlyCopyOfAScan() {
+        val names = listOf("100-600000-5.json", "200-60000-3.json", "200-120000-4.json.gz", "300-600000-9.json", "300-600000-9.json.gz", "100.log.gz", "new", "other")
+        assertEquals(listOf("200-60000-3.json", "new"), leftOver(names, keptOf(names)))
+    }
+
+    @Test fun compressedWithEveryByte() {
+        val folder = Files.createTempDirectory("scans").toFile()
+        try {
+            val kept = recording.kept
+            val old = File(folder, kept.plain).apply { writeText(recording.toText()) }
+            assertEquals(recording.toText(), savedText(folder, kept))
+            assertTrue(pack(folder, kept.plain))
+            assertEquals(listOf(kept.file), folder.list()!!.toList())
+            assertEquals(recording.toText(), savedText(folder, kept))
+            // Cut off after the new one was in its place: only the old one goes.
+            old.writeText(recording.toText())
+            assertTrue(pack(folder, kept.plain))
+            assertFalse(old.exists())
+            // One that is damaged never takes the place of the old one.
+            old.writeText(recording.toText())
+            File(folder, kept.file).writeBytes(byteArrayOf(1, 2, 3))
+            assertFalse(pack(folder, kept.plain))
+            assertTrue(old.exists())
+            assertEquals(recording.toText(), savedText(folder, kept))
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     @Test fun anotherDayAtAboutTheSameTime() {
