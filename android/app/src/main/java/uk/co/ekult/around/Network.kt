@@ -1,5 +1,7 @@
 package uk.co.ekult.around
 
+import java.util.Locale
+
 /** One access point as received. [elements]: the blocks of its beacon, by number. */
 data class Point(
     val ssid: String,
@@ -89,6 +91,14 @@ fun loadOf(point: Point): Load? = point.elements.firstOrNull { it.first == 11 &&
 
 fun countryOf(point: Point): String? = point.elements.firstOrNull { it.first == 7 && it.second.size >= 2 }?.second
     ?.copyOf(2)?.decodeToString()?.takeIf { code -> code.all { it in 'A'..'Z' } }
+
+private val COUNTRIES = Locale.getISOCountries().toSet()
+
+/** In words. Some boxes say something that is no country. */
+fun countryName(code: String): String = when (code) {
+    in COUNTRIES, "EU" -> Locale.of("", code).getDisplayCountry(Locale.ENGLISH)
+    else -> "no real country ($code)"
+}
 
 /** What is probably one box: it sends each of its networks, on each band, as if it were another. */
 class Router(val points: List<Point>) {

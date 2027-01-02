@@ -143,7 +143,7 @@ fun ReadingNote() {
 
 /** The rank and what to look for, and what was found for the first time, walk by walk. */
 @Composable
-fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDiary: () -> Unit, onMedals: () -> Unit, onBusy: () -> Unit, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
+fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDiary: () -> Unit, onMedals: () -> Unit, onBusy: () -> Unit, onNames: () -> Unit, onWalk: (Long) -> Unit, onScan: (Long) -> Unit, onType: (Species) -> Unit) = Page(bar) {
     Title("new")
     ReadingNote()
     val outings = remember(album, walks) { outingsOf(album, walks) }
@@ -153,6 +153,7 @@ fun NewScreen(album: Album, walks: List<Walk>, bar: @Composable () -> Unit, onDi
     val last = medals.filter { it.at != null }.maxByOrNull { it.at!! }
     OpenRow("medals: ${medals.count { it.at != null }} of ${medals.size}", listOf(Say(last?.let { "the last one: ${it.name}" } ?: "the first one is waiting", quiet = true)), onClick = onMedals)
     BusyRow(album, onBusy)
+    NamesRow(onNames)
     WantedBlock(album, onType)
     Heading("first finds")
     if (outings.isEmpty()) {

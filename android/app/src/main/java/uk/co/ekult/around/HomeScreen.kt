@@ -76,6 +76,9 @@ private const val STATS = "hunt stats"
 private const val DIARY = "by itself"
 private const val MEDALS = "medals"
 private const val BUSY = "busiest"
+private const val NAMES = "network names"
+/** With a name behind it. */
+private const val NETWORK = "network "
 /** Not a page: followed by the start of a scan and the step of it that the pages behind are about. */
 private const val STEP = VIA + "step "
 private const val ALL_TIME = "all time"
@@ -126,6 +129,8 @@ fun HomeScreen() {
     val walks by Walks.all.collectAsStateWithLifecycle()
     // Also with each scan that arrives while the app is open: the pages keep themselves up to date. It can take a while after an update.
     LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { TwinBook.fill(context); Collection.fill(context, kept, days); Guests.fill(context, days); Collection.readDaysAgain(context); Whereabouts.fill(context) } }
+    // By itself, as the first time it reads all scans.
+    LaunchedEffect(kept, days) { withContext(Dispatchers.IO) { NetNames.fill(context, kept, days) } }
     var path by rememberSaveable { mutableStateOf(listOf(HOME)) }
     val open = { page: String -> path = path + page }
     val asked by MainActivity.diary.collectAsStateWithLifecycle()
@@ -217,11 +222,13 @@ fun HomeScreen() {
                 ) { open("device $it") }
             }
             page == BUSY -> BusyScreen(album, finished(kept)) { at, crowd -> path = path + (VIA + at) + "$STEP$at ${crowd.step}" + RADAR }
+            page == NAMES -> NamesScreen(now) { open(NETWORK + it) }
+            page.startsWith(NETWORK) -> NamePage(page.removePrefix(NETWORK), now, from, back)
             page == WIFI -> WifiScreen(around) { open("router $it") }
             // The same page, with the most used first: from the report.
             page == USE -> WifiScreen(around, usedFirst = true) { open("router $it") }
             page == SETTINGS -> SettingsScreen()
-            page == NEW -> NewScreen(album, walks, huntBar, { open(DIARY) }, { open(MEDALS) }, { open(BUSY) }, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
+            page == NEW -> NewScreen(album, walks, huntBar, { open(DIARY) }, { open(MEDALS) }, { open(BUSY) }, { open(NAMES) }, { open(WALK + it) }, { path = path + (VIA + it) + REPORT }) { open(SPECIES_PAGE + it.id) }
             page == FINDINGS -> FindingsScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
             page == MAP -> RareMapScreen(album, huntBar) { open(SPECIES_PAGE + it.id) }
             page == STATS -> HuntStatsScreen(album, huntBar, open)

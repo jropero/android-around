@@ -89,7 +89,7 @@ class WifiMap(
 }
 
 private fun List<Double>.middle() = sorted().let { (it[(size - 1) / 2] + it[size / 2]) / 2 }
-private fun metres(lat: Double, lon: Double, toLat: Double, toLon: Double) =
+fun metres(lat: Double, lon: Double, toLat: Double, toLon: Double) =
     hypot((toLat - lat) * 111_320, (toLon - lon) * 111_320 * cos(Math.toRadians(lat)))
 
 /** Gives a place to the finds that GPS did not place. */
@@ -100,9 +100,14 @@ object Whereabouts {
 
     private fun file(context: Context) = File(context.filesDir, "whereabouts.json")
 
+    /** Where a scan without GPS heard something. [levels]: as in [Heard]. */
+    fun placeIn(context: Context, scan: Recording, levels: List<Int>): Place? = (map ?: read(context))?.placeIn(scan, levels)
+
+    // One that cannot be read is made again.
+    private fun read(context: Context) = file(context).takeIf { it.exists() }?.let { file -> runCatching { json.decodeFromString<WifiMap>(file.readText()) }.getOrNull() }
+
     suspend fun fill(context: Context) = filling.withLock {
-        // One that cannot be read is made again.
-        val old = map ?: file(context).takeIf { it.exists() }?.let { file -> runCatching { json.decodeFromString<WifiMap>(file.readText()) }.getOrNull() } ?: WifiMap()
+        val old = map ?: read(context) ?: WifiMap()
         var new = old
         fun isOver(at: Long) = at != Scanner.tapeAt
         Recordings.all.value.filter { it.at > old.longTo && isOver(it.at) }.sortedBy { it.at }.chunked(5).forEach { some ->

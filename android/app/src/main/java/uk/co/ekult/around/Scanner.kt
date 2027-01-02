@@ -195,6 +195,9 @@ object Scanner {
         }
     }
 
+    /** Who made a network card, by its address. */
+    suspend fun cards(context: Context): (String) -> String? = decoder(context).first::card
+
     /** The sights must not be disguised. */
     suspend fun tally(context: Context, around: Around): Tally {
         val (names, _) = decoder(context)

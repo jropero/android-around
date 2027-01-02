@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -163,7 +162,7 @@ fun RouterDetails(router: Router, around: Around, all: List<Router>) {
         }
     }
     maker?.let { Small("Radio made by $it.") }
-    router.points.firstNotNullOfOrNull(::countryOf)?.let { Small("Set for ${Locale.of("", it).getDisplayCountry(Locale.ENGLISH)}.") }
+    router.points.firstNotNullOfOrNull(::countryOf)?.let { Small("Set for ${countryName(it)}.") }
     if (router.devices == null && router.box == null) Small("Neither how many devices are connected nor what it is.")
 
     if (router.points.size == 1) {

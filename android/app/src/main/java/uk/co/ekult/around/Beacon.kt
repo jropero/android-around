@@ -1,6 +1,5 @@
 package uk.co.ekult.around
 
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -161,7 +160,7 @@ fun factsOf(router: Router): List<String> = listOfNotNull(
     router.devices?.let { "$it connected" },
     router.points.mapNotNull { it.generation }.maxOrNull()?.let { "Wi-Fi $it" },
     router.box?.title,
-    router.points.firstNotNullOfOrNull(::countryOf)?.let { Locale.of("", it).getDisplayCountry(Locale.ENGLISH) },
+    router.points.firstNotNullOfOrNull(::countryOf)?.let(::countryName),
     "${router.nearest.level} dBm",
     "${router.hidden} hidden".takeIf { router.hidden > 0 && router.names.isNotEmpty() },
 )
