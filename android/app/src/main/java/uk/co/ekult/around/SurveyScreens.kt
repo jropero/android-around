@@ -1,0 +1,195 @@
+package uk.co.ekult.around
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+private fun StillReading() {
+    val left by Surveys.reading.collectAsStateWithLifecycle()
+    if (left > 0) Small("Reading ${countOf(left, "scan")}…", Metro.Strong)
+}
+
+private val CELL_COLORS = listOf(Accent.CYAN, Accent.MAGENTA, Accent.LIME, Accent.ORANGE, Accent.VIOLET, Accent.YELLOW, Accent.TEAL, Accent.RED, Accent.BROWN, Accent.PINK)
+private fun colorOf(i: Int) = (CELL_COLORS.getOrNull(i) ?: Accent.STEEL).color
+private fun Antenna.air() = mhz?.let { "$it MHz" } ?: if (modern) "5G" else "other"
+private const val FIRST_CELLS = 10
+
+/** The cells of the mobile network that served the phone: in one scan, and in all. */
+@Composable
+fun AntennasScreen(hidden: Boolean) = Page {
+    val book by Surveys.book.collectAsStateWithLifecycle()
+    val all = remember(book) { book.antennas() }
+    Title("antennas")
+    StillReading()
+    if (all.isEmpty()) return@Page Body("None read yet.")
+    val masts = remember(all) { all.mapNotNull { one -> one.mast?.let { one.operator to it } }.distinct().size }
+    Pair2(
+        { Tile("cells", "${all.size}", it, Accent.MAGENTA.color, detail = "served your phone") },
+        { Tile("masts", "about $masts", it, detail = "by their numbers") },
+    )
+    Small("A mast has several cells: one for each direction and frequency. Your phone is always with one, and is passed on as you move.")
+
+    val scans = remember(book) { book.long.filter { it.antennas.isNotEmpty() }.asReversed() }
+    if (scans.isNotEmpty()) {
+        Heading("passed from one to the next")
+        var at by rememberSaveable { mutableLongStateOf(scans.first().at) }
+        val scan = scans.find { it.at == at } ?: scans.first()
+        Chips(scans, scans.indexOf(scan), { whenText(it.at) }) { at = it.at }
+        key(scan.at) { Ribbon(scan) }
+    }
+
+    Heading("frequencies")
+    val total = all.sumOf { it.times }.coerceAtLeast(1)
+    Bars(all.groupBy { it.air() }.map { (air, same) -> same.sumOf { it.times }.let { Part(air, it, it * 100.0 / total) } }.sortedByDescending { it.percent })
+    Small("How often your phone was on each. Low ones reach far and through walls, high ones carry more but not as far.")
+
+    Heading("where you heard them best")
+    var chosen by rememberSaveable { mutableStateOf<Long?>(null) }
+    val marks = remember(all) { all.mapIndexedNotNull { i, one -> one.place?.let { Mark(i.toLong(), "${i + 1}", it) } } }
+    PlacesMap(marks, chosen, hidden, "Where your phone was, not where the mast stands. Tap a dot.") { under -> chosen = under.firstOrNull() }
+    chosen?.toInt()?.let { i -> all.getOrNull(i)?.let { CellLine(i, it, total, hidden, strong = true) } }
+
+    Heading("the most used")
+    Few(all, FIRST_CELLS) { i, one -> CellLine(i, one, total, hidden) }
+}
+
+/** Not the number of its mast while names are hidden: it can be looked up. Its number in the list, how often it served, and how strong it was at best. */
+@Composable
+private fun CellLine(i: Int, one: Antenna, total: Int, hidden: Boolean, strong: Boolean = false) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Text("${i + 1}  ${one.operator.ifEmpty { "no name" }}, ${one.air()}", Modifier.weight(1f), fontSize = 18.sp, color = if (strong) Metro.Strong else Metro.Ink)
+        Text(percentText(one.times * 100.0 / total), fontSize = 18.sp, color = Metro.Muted)
+    }
+    Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+        drawRect(Metro.Bar)
+        drawRect(Accent.MAGENTA.color, size = Size((size.width * one.times / total).coerceAtLeast(2.dp.toPx()), size.height))
+    }
+    Small(listOfNotNull("at best ${one.best} dBm".takeIf { one.best != 0 }, "since ${shortDayText(one.first)}", one.mast?.takeIf { !hidden }?.let { "mast $it" }).joinToString(" · "))
+}
+
+/** A bar every 10 s: as high as the signal, in the colour of the cell. */
+@Composable
+private fun Ribbon(scan: Survey) {
+    var chosen by rememberSaveable { mutableIntStateOf(scan.cells.indices.maxByOrNull { scan.powers[it].let { p -> if (p == 0) -999 else p } } ?: 0) }
+    fun says(step: Int): String {
+        val cell = scan.antennas.getOrNull(scan.cells.getOrElse(step) { -1 }) ?: return "${span(step * STEP_MS)}: nothing read"
+        return "${span(step * STEP_MS)}: ${'A' + scan.cells[step] % 26}, ${cell.air()}" + scan.powers[step].let { if (it == 0) "" else ", $it dBm" }
+    }
+    val changes = scan.cells.filter { it >= 0 }.zipWithNext().count { (a, b) -> a != b }
+    Body("${countOf(scan.antennas.size, "cell")}, and ${countOf(changes, "change")}.")
+    Text(says(chosen), fontSize = 18.sp, color = Metro.Strong)
+    Canvas(
+        Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = "Signal of the serving cell over the scan, ${scan.antennas.size} cells" }
+            .pointerInput(scan) { detectTapGestures { chosen = (it.x / size.width * scan.cells.size).toInt().coerceIn(0, scan.cells.lastIndex) } },
+    ) {
+        val step = size.width / scan.cells.size
+        drawRect(Metro.Bar)
+        scan.cells.forEachIndexed { i, cell ->
+            if (cell < 0) return@forEachIndexed
+            // -140 dBm is nothing, -60 very strong; an unknown one is only a foot.
+            val part = if (scan.powers[i] == 0) 0.05f else ((scan.powers[i] + 140) / 80f).coerceIn(0.05f, 1f)
+            drawRect(if (i == chosen) Metro.Ink else colorOf(cell), Offset(i * step, size.height * (1 - part)), Size((step - 1.dp.toPx()).coerceAtLeast(1f), size.height * part))
+        }
+    }
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+        scan.antennas.take(CELL_COLORS.size).forEachIndexed { i, one -> Legend(colorOf(i), "${'A' + i} ${one.air()}") }
+        if (scan.antennas.size > CELL_COLORS.size) Legend(Accent.STEEL.color, "others")
+    }
+    Small("Higher is a stronger signal. A new colour is a new antenna.")
+}
+
+/** What is usual, to compare a record with: from low to high, drawn at equal distances. */
+private val USUAL = mapOf(
+    Feat.LIGHT to listOf(0.0 to "dark", 300.0 to "room", 10_000.0 to "cloudy day", 100_000.0 to "sun"),
+    Feat.MAGNET to listOf(0.0 to "none", 25.0 to "Earth, least", 65.0 to "Earth, most", 200.0 to "near iron"),
+    Feat.SPEED to listOf(0.0 to "still", 5.0 to "walk", 20.0 to "bicycle", 50.0 to "town", 120.0 to "train"),
+)
+
+private fun valueText(value: Double) = if (value < 10) "%.1f".format(Locale.UK, value).removeSuffix(".0") else countText(value.roundToInt())
+
+/** The most of each, scan by scan: only the long ones. */
+@Composable
+fun RecordsScreen(hidden: Boolean, onScan: (Kept) -> Unit, kept: List<Kept>) = Page {
+    val book by Surveys.book.collectAsStateWithLifecycle()
+    Title("records")
+    StillReading()
+    val best = remember(book) { Feat.entries.mapNotNull { feat -> book.long.filter { feat.name in it.peaks }.maxByOrNull { it.peaks.getValue(feat.name).value }?.let { feat to it } } }
+    if (best.isEmpty()) return@Page Body("None read yet.")
+    Small("The most of each, in all long scans. One bar is one scan, the oldest on the left; tap it.")
+    best.forEachIndexed { i, (feat, scan) ->
+        val peak = scan.peaks.getValue(feat.name)
+        val scans = book.long.filter { feat.name in it.peaks }
+        val color = feat.sense?.color ?: Sense.CELLS.color
+        key(feat) {
+            Tile(
+                "${i + 1}  ${feat.label}", "${valueText(peak.value)} ${feat.unit}",
+                Modifier.fillMaxWidth().tap(enabled = kept.any { it.at == scan.at }, label = "open the scan") { kept.find { it.at == scan.at }?.let(onScan) },
+                color, ink = if (contrast(color, Color.White) < 3f) Color.Black else Color.White,
+                detail = whenText(if (feat.sense == null) scan.at else scan.at + peak.step * STEP_MS),
+            )
+            USUAL[feat]?.let { Ruler(peak.value, it) }
+            if (scans.size > 1) Columns(scans.map { it.peaks.getValue(feat.name).value }, { n -> "${whenText(scans[n].at)}: ${valueText(scans[n].peaks.getValue(feat.name).value)} ${feat.unit}" }, feat.label)
+        }
+    }
+    Heading("where")
+    val marks = best.mapIndexedNotNull { i, (feat, scan) -> scan.peaks.getValue(feat.name).place?.let { Mark(i.toLong(), "${i + 1}", it) } }
+    PlacesMap(marks, null, hidden, "The numbers are those of the records.")
+}
+
+/** Where a value is among things that are known. */
+@Composable
+private fun Ruler(value: Double, usual: List<Pair<Double, String>>) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+    val next = usual.indexOfFirst { it.first > value }
+    val last = usual.lastIndex
+    val part = if (next < 0) 1f else if (next == 0) 0f else {
+        val (from, to) = usual[next - 1].first to usual[next].first
+        (next - 1 + ((value - from) / (to - from)).toFloat()) / last
+    }
+    Canvas(Modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "compared with: " + usual.joinToString { it.second } }) {
+        val y = size.height / 2
+        val edge = 8.dp.toPx()
+        val wide = size.width - 2 * edge
+        drawLine(Metro.Faint, Offset(edge, y), Offset(edge + wide, y), 2.dp.toPx())
+        usual.indices.forEach { i -> drawCircle(Metro.Faint, 4.dp.toPx(), Offset(edge + wide * i / last, y)) }
+        drawCircle(Metro.Strong, 8.dp.toPx(), Offset(edge + wide * part, y))
+    }
+    Row(Modifier.fillMaxWidth()) {
+        usual.forEachIndexed { i, (_, name) ->
+            // The ends have half the room, so that each name is at its point.
+            Text(
+                name, Modifier.weight(if (i == 0 || i == last) 0.5f else 1f), fontSize = 14.sp, lineHeight = 17.sp, color = Metro.Muted, fontWeight = FontWeight.Normal,
+                textAlign = if (i == 0) TextAlign.Start else if (i == last) TextAlign.End else TextAlign.Center,
+            )
+        }
+    }
+}

@@ -35,7 +35,7 @@ private const val MOST_MAKERS = 20
 
 /** One bar for each part, under its name; the value stands next to it, so nothing has to be measured by eye. */
 @Composable
-private fun Bars(parts: List<Part>, label: (String) -> String = { it }, onTap: ((Part) -> Unit)? = null) {
+fun Bars(parts: List<Part>, label: (String) -> String = { it }, onTap: ((Part) -> Unit)? = null) {
     val most = parts.maxOfOrNull { it.percent } ?: return
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         parts.forEach { part ->
@@ -56,12 +56,12 @@ private fun Bars(parts: List<Part>, label: (String) -> String = { it }, onTap: (
 
 /** Upright bars over time. At first the tallest is chosen, or the [newest]. A tap says what one of them is; without a value there is a gap and no bar. */
 @Composable
-fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels: List<Pair<Int, String>> = emptyList(), newest: Boolean = false) {
+fun Columns(values: List<Double?>, says: (Int) -> String, about: String, labels: List<Pair<Int, String>> = emptyList(), newest: Boolean = false, missing: String = "no scan then") {
     if (values.all { it == null }) return
     var chosen by rememberSaveable(values.size) { mutableIntStateOf(if (newest) values.lastIndex else values.indices.filter { values[it] != null }.maxByOrNull { values[it]!! } ?: 0) }
     val most = values.maxOf { it ?: 0.0 }.coerceAtLeast(0.1)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(if (values.getOrNull(chosen) == null) "no scan then" else says(chosen), fontSize = 18.sp, lineHeight = 23.sp, color = Metro.Strong)
+        Text(if (values.getOrNull(chosen) == null) missing else says(chosen), fontSize = 18.sp, lineHeight = 23.sp, color = Metro.Strong)
         // Few bars would be too wide.
         val slots = values.size.coerceAtLeast(7)
         Canvas(

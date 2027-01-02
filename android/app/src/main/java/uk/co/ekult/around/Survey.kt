@@ -1,0 +1,164 @@
+package uk.co.ekult.around
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+
+/** The cell that served the phone at one moment. [channel]: tells the frequency. [power]: dBm, null if Android did not know it. */
+class Serving(val id: String, val operator: String, val channel: Int?, val modern: Boolean, val power: Int?)
+
+private val CELL = Regex("m(?:Nci|Ci|Cid) ?= ?(\\d+)")
+private val OPERATOR = Regex("mAlphaLong ?= ?(.*?) mAlphaShort")
+private val POWER = Regex("(?:rsrp|ssRsrp|rssi) ?= ?(-\\d+)")
+private val RSRP = Regex("(?:rsrp|ssRsrp) ?= ?(-\\d+)")
+private val CHANNEL = Regex("m(?:Earfcn|NrArfcn) ?= ?(\\d+)")
+
+/** From a c line of a raw log; null for a neighbour. */
+fun servingOf(line: String): Serving? {
+    if (!line.startsWith("c\t") || "mRegistered=YES" !in line) return null
+    val id = CELL.find(line)?.groupValues?.get(1) ?: return null
+    val power = (RSRP.find(line) ?: POWER.find(line)?.takeIf { "CellInfoGsm" in line })?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it in -140..-40 }
+    return Serving(id, OPERATOR.find(line)?.groupValues?.get(1)?.trim().orEmpty(), CHANNEL.find(line)?.groupValues?.get(1)?.toIntOrNull(), "CellInfoNr" in line, power)
+}
+
+/** The frequency of a 4G channel, in MHz (3GPP 36.101). The bands that Android lists next to it are wrong in many cells: they are not used. */
+fun megahertzOf(channel: Int): Int? = when (channel) {
+    in 0..599 -> 2100
+    in 1200..1949 -> 1800
+    in 2750..3449 -> 2600
+    in 3450..3799 -> 900
+    in 6150..6449 -> 800
+    in 9210..9659 -> 700
+    in 9920..10359 -> 1500
+    else -> null
+}
+
+/** One cell in one scan, or in all. [best]: dBm, 0 if never known. [times]: readings, one every 10 s. */
+@Serializable
+data class Antenna(val id: String, val operator: String, val mhz: Int? = null, val modern: Boolean = false, val best: Int = 0, val times: Int = 0, val first: Long = 0, val place: Place? = null) {
+    /** All cells of a 4G mast (or of one site) share this number. For others it is not known how long it is. */
+    val mast: Long? get() = if (modern || mhz == null) null else id.toLongOrNull()?.shr(8)
+
+    operator fun plus(o: Antenna): Antenna {
+        // The place belongs to the strongest that has one.
+        val stronger = if (place == null) o else if (o.place == null) this else if (rank(o.best) > rank(best)) o else this
+        return copy(mhz = mhz ?: o.mhz, best = if (rank(o.best) > rank(best)) o.best else best, times = times + o.times, first = minOf(first, o.first), place = stronger.place)
+    }
+
+    private fun rank(power: Int) = if (power == 0) Int.MIN_VALUE else power
+}
+
+fun List<Antenna>.joined(): List<Antenna> = groupBy { it.operator to it.id }.values.map { same -> same.reduce(Antenna::plus) }.sortedByDescending { it.times }
+
+/** The most of something in a scan. */
+@Serializable
+data class Peak(val value: Double, val step: Int, val place: Place? = null)
+
+/** What the senses of a long scan left, for the pages that look at all scans. In [cells], per step, the position of the cell in [antennas], or -1. */
+@Serializable
+data class Survey(val at: Long, val over: Boolean, val antennas: List<Antenna>, val cells: List<Int>, val powers: List<Int>, val peaks: Map<String, Peak>)
+
+/** The short scans are only added up, as there are too many to keep each. */
+@Serializable
+data class SurveyBook(val rules: Int = 0, val shortUpTo: Long = 0, val short: List<Antenna> = emptyList(), val long: List<Survey> = emptyList()) {
+    fun antennas() = (short + long.flatMap { it.antennas }).joined()
+}
+
+/** What a record is about: a [Sense] with a measure, or the number of cells. */
+enum class Feat(val sense: Sense?, val label: String, val unit: String) {
+    SKY(Sense.SKY, "most satellites", "satellites"),
+    MAGNET(Sense.MAGNET, "strongest magnetic spot", "µT"),
+    LIGHT(Sense.LIGHT, "brightest moment", "lux"),
+    SPEED(Sense.PLACE, "fastest", "km/h"),
+    SHAKE(Sense.SHAKE, "most shaken", "m/s²"),
+    CELLS(null, "most antennas in one scan", "antennas"),
+}
+
+/** [placeAt]: where the phone was in a step. */
+fun surveyOf(at: Long, over: Boolean, lines: () -> Sequence<String>, placeAt: (Int) -> Place?): Survey {
+    val heard = HashMap<String, ArrayList<Pair<Int, Serving>>>()
+    val cells = ArrayList<Pair<String?, Int>>()
+    for (line in lines()) {
+        val cell = servingOf(line) ?: continue
+        val step = ((line.split('\t', limit = 3)[1].toLongOrNull() ?: continue).coerceAtLeast(0) / STEP_MS).toInt()
+        if (step >= STEPS) continue
+        heard.getOrPut(cell.id) { ArrayList() } += step to cell
+        while (cells.size <= step) cells += null to 0
+        cells[step] = cell.id to (cell.power ?: 0)
+    }
+    val places = HashMap<Int, Place?>()
+    fun place(step: Int) = places.getOrPut(step) { placeAt(step) }
+    val antennas = heard.map { (id, all) ->
+        val (step, best) = all.maxBy { it.second.power ?: Int.MIN_VALUE }
+        Antenna(id, best.operator, best.channel?.takeIf { !best.modern }?.let(::megahertzOf), best.modern, best.power ?: 0, all.size, at + step * STEP_MS, place(step))
+    }.sortedByDescending { it.times }
+    val index = antennas.withIndex().associate { it.value.id to it.index }
+    val traces = tracesOf(lines()).associateBy { it.sense }
+    val peaks = Feat.entries.mapNotNull { feat ->
+        if (feat.sense == null) return@mapNotNull (feat.name to Peak(antennas.size.toDouble(), 0, null)).takeIf { antennas.isNotEmpty() }
+        val steps = traces.getValue(feat.sense).steps
+        val step = steps.indices.filter { steps[it] != null }.maxByOrNull { steps[it]!! } ?: return@mapNotNull null
+        feat.name to Peak(steps[step]!!, step, place(step))
+    }.toMap()
+    return Survey(at, over, antennas, cells.map { index[it.first] ?: -1 }, cells.map { it.second }, peaks)
+}
+
+/** Raise it after changing what is read: all scans are then read again. */
+private const val READ = 1
+
+/** What [Survey] tells of all scans. files/surveys.json has places, and can be made again from the scans. */
+object Surveys {
+    private val file = jsonFile<SurveyBook>("surveys")
+    private val state = MutableStateFlow(SurveyBook())
+    val book: StateFlow<SurveyBook> = state
+    private val left = MutableStateFlow(0)
+    val reading: StateFlow<Int> = left
+    private var loaded = false
+    private val filling = Mutex()
+
+    suspend fun fill(context: Context, kept: List<Kept>, snaps: List<Snap>) = filling.withLock {
+        if (!loaded) {
+            file.read(context)?.takeIf { it.rules == READ }?.let { state.value = it }
+            loaded = true
+        }
+        // As in NetNames: one that may still go on is read again each time.
+        val until = System.currentTimeMillis() - LISTEN_MS - 2 * 60_000
+        val done = state.value.long.filter { it.over }.mapTo(HashSet()) { it.at }
+        val long = kept.filter { it.at !in done }.sortedBy { it.at }
+        val short = snaps.filter { it.at > state.value.shortUpTo && it.at != Scanner.tapeAt }.sortedBy { it.at }
+        left.value = long.size + short.size
+        try {
+            long.chunked(5).forEach { some ->
+                val new = some.mapNotNull { one ->
+                    left.value--
+                    val text = Recordings.logText(context, one.at) ?: return@mapNotNull null
+                    surveyOf(one.at, one.at < until, { text.lineSequence() }, placesOf(context, one.at))
+                }
+                save(context) { old -> old.copy(long = (old.long.filter { it.at !in new.map(Survey::at) } + new).sortedBy { it.at }) }
+            }
+            short.chunked(40).forEach { some ->
+                val new = some.flatMap { one ->
+                    left.value--
+                    val text = History.logText(context, one.at) ?: return@flatMap emptyList()
+                    surveyOf(one.at, true, { text.lineSequence() }, placesOf(context, one.at)).antennas
+                }
+                save(context) { old -> old.copy(shortUpTo = some.last().at, short = (old.short + new).joined()) }
+            }
+        } finally {
+            left.value = 0
+        }
+    }
+
+    private fun placesOf(context: Context, at: Long): (Int) -> Place? {
+        val scan by lazy { readScan(context, at, log = false) }
+        return { step -> scan?.let { one -> Crowd.levelsAt(step).let { placeOf(it, one.fixes) ?: Whereabouts.placeIn(context, one, it) } } }
+    }
+
+    private fun save(context: Context, change: (SurveyBook) -> SurveyBook) {
+        state.value = change(state.value).copy(rules = READ)
+        file.write(context, state.value)
+    }
+}

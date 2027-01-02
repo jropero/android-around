@@ -11,6 +11,10 @@ object Pages {
     /** The same page, with the most used first: from the report. */
     const val USE = "use"
     const val SETTINGS = "settings"
+    /** Every sense that a raw log has, with what it told. */
+    const val RECORDED = "what is recorded"
+    const val ANTENNAS = "antennas"
+    const val RECORDS = "records"
     const val DEVICE = "device "
     const val ROUTER = "router "
 
