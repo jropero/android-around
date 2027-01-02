@@ -18,6 +18,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,7 +31,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,6 +62,7 @@ private fun Begin() {
         launch(Dispatchers.IO) { Recordings.packAll(context) }
         ListenService.goOn(context)
         if (History.isOn(context)) HistoryService.start(context)
+        Leaving.isOn(context)
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             Scanner.use(context, "screen", true)
             try {
@@ -73,24 +74,35 @@ private fun Begin() {
     }
 }
 
+/** The lines that a page gives to [OpenTape] itself. */
+private fun writtenBy(page: String) = when {
+    page == Pages.SATELLITES || page.startsWith(Pages.SATELLITE) -> setOf("g", "s", "r")
+    page == Pages.ANTENNA_NOW -> setOf("c", "n")
+    else -> emptySet()
+}
+
 /** Everything else that the phone measures is saved too, whatever page is open ([OpenTape]); Bluetooth and Wi-Fi are by [Scanner]. Not where it is saved already: by a scan, or faster by [LiveScreen]. */
 @Composable
 private fun MeasureAll(page: String) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
-    val until by ListenService.until.collectAsStateWithLifecycle()
-    val walking by ListenService.walks.collectAsStateWithLifecycle()
-    val saved = page == Pages.LIVE || until != null || walking?.moving == true
+    val taping by Scanner.isTaping.collectAsStateWithLifecycle()
+    val saved = page == Pages.LIVE || taping
+    val shown by rememberUpdatedState(page)
     LaunchedEffect(owner, saved) {
         if (saved) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             OpenTape.use(context, "senses", true)
-            val senses = Senses(context, Tee(OpenTape, Newest.now), start = 0)
-            try {
-                coroutineScope {
-                    senses.start(this)
-                    awaitCancellation()
+            // What the open page writes itself, and faster, is not written twice.
+            val rest = object : Lines {
+                override fun line(vararg parts: Any?) {
+                    if (parts[0] !in writtenBy(shown)) OpenTape.line(*parts)
                 }
+            }
+            val senses = Senses(context, Tee(rest, Newest.now), start = 0)
+            try {
+                senses.start()
+                awaitCancellation()
             } finally {
                 senses.stop()
                 OpenTape.use(context, "senses", false)

@@ -1,9 +1,7 @@
 package uk.co.ekult.around
 
-import android.annotation.SuppressLint
 import android.os.SystemClock
 import android.telephony.CellInfo
-import android.telephony.TelephonyManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
 
 private val STRENGTHS = listOf(-140.0 to "nothing", -115.0 to "weak", -100.0 to "fair", -85.0 to "strong", -50.0 to "best")
 private val CLEANNESS = listOf(-10.0 to "lost", 0.0 to "noisy", 13.0 to "clear", 30.0 to "perfect")
@@ -48,7 +46,6 @@ private val BUSYNESS = listOf(3.0 to "empty", 6.0 to "quiet", 10.0 to "busy", 13
 private const val FIRST_NEIGHBOURS = 8
 
 /** The antenna that serves the phone at this moment, and the others it hears. It asks only while on screen; what it hears goes into [OpenTape]. */
-@SuppressLint("MissingPermission") // checked before the first page
 @Composable
 fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
     val context = LocalContext.current
@@ -59,27 +56,23 @@ fun AntennaNowScreen(hidden: Boolean, onAll: () -> Unit) = Page {
     val book by Surveys.book.collectAsStateWithLifecycle()
     val known = remember(book) { book.antennas() }
     LaunchedEffect(owner) {
-        val phone = context.getSystemService(TelephonyManager::class.java)
-        val onCells = object : TelephonyManager.CellInfoCallback() {
-            override fun onCellInfo(cells: MutableList<CellInfo>) {
+        val reader = object : Reader {
+            override fun onMobile(now: Mobile) {
+                mobile = now
+                OpenTape.line("n", SystemClock.elapsedRealtime(), *now.parts())
+            }
+            override fun onCells(cells: List<CellInfo>) {
                 cells.forEach { OpenTape.line("c", it.timestampMillis, it) }
                 looks = looks.with(lookOf(System.currentTimeMillis(), cells.map { "c\t0\t$it" } + listOfNotNull(mobile?.let { "n\t0\t" + it.parts().joinToString("\t") { part -> part?.toString().orEmpty() } })))
             }
         }
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            fun write(now: Mobile) = OpenTape.line("n", SystemClock.elapsedRealtime(), *now.parts())
             OpenTape.use(context, "antennas", true)
-            val watch = MobileWatch(context) { mobile = it; write(it) }
+            Meter.add(context, reader, Wish(askMs = Glimpses.EVERY_MS))
             try {
-                runCatching { watch.start() }
-                while (true) {
-                    watch.tell()
-                    watch.now?.let(::write)
-                    runCatching { phone.requestCellInfoUpdate(context.mainExecutor, onCells) }
-                    delay(Glimpses.EVERY_MS)
-                }
+                awaitCancellation()
             } finally {
-                runCatching { watch.stop() }
+                Meter.remove(context, reader)
                 OpenTape.use(context, "antennas", false)
             }
         }

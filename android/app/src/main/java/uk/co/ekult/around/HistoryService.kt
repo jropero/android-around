@@ -37,6 +37,7 @@ class HistoryService : Service() {
     private var stopScan: (() -> Unit)? = null
     private var before = emptySet<String>()
     private lateinit var lock: PowerManager.WakeLock
+    private var leaving: Leaving? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,9 +57,19 @@ class HistoryService : Service() {
             return START_NOT_STICKY
         }
         running = this
+        watchLeaving()
         schedule(this)
         scan()
         return START_STICKY
+    }
+
+    private fun watchLeaving() {
+        val on = Leaving.isOn(this)
+        if (on && leaving == null) leaving = Leaving(this, scope).also { it.start() }
+        if (!on) {
+            leaving?.stop()
+            leaving = null
+        }
     }
 
     private fun scan() {
@@ -71,7 +82,8 @@ class HistoryService : Service() {
         // Nor while a walk rests: the phone is still where it was.
         val place = ListenService.restingPlace()
         val motion = Motion(start)
-        val senses = Senses(this, log, start, gps = place == null && gpsForShort(LocalDateTime.now()), motion = motion)
+        // While the app is open, GPS is on anyway: this scan takes it over from the first page, which pauses, and keeps its tiles going.
+        val senses = Senses(this, Tee(log, Newest.now), start, gps = place == null && (OpenTape.isOpen || gpsForShort(LocalDateTime.now())), motion = motion)
         place?.let(senses::stayedAt)
         val end = {
             Scanner.endTape()
@@ -82,7 +94,7 @@ class HistoryService : Service() {
         }
         stopScan = { end(); History.dropLog(this, at) }
         job = scope.launch {
-            senses.start(this)
+            senses.start()
             Scanner.startTape(at, start, log, senses.fixes, fresh = false)
             Scanner.use(this@HistoryService, "history", true)
             delay(SNAP_MS)
@@ -96,7 +108,10 @@ class HistoryService : Service() {
                 getSystemService(NotificationManager::class.java).notify(HISTORY_ID, notice(snap))
             }
             coroutineContext[Job]?.children?.forEach { it.cancel() }
-            if (motion.movedAt != null) ListenService.mayMove()
+            if (motion.movedAt != null) {
+                ListenService.mayMove()
+                leaving?.look()
+            }
             lock.release()
             // Apart from this scan, so that the next one is on time also if many must be read.
             scope.launch(Dispatchers.IO) { runCatching { News.after(applicationContext) }.onFailure { Log.w(TAG, "no news: ${it.javaClass.simpleName}") } }
@@ -111,6 +126,8 @@ class HistoryService : Service() {
 
     override fun onDestroy() {
         giveWay()
+        leaving?.stop()
+        leaving = null
         scope.cancel()
         running = null
         super.onDestroy()
@@ -150,9 +167,13 @@ class HistoryService : Service() {
         fun set(context: Context, on: Boolean) {
             History.set(context, on)
             if (on) return start(context)
+            Leaving.set(context, false)
             context.getSystemService(AlarmManager::class.java).cancel(alarm(context))
             context.stopService(Intent(context, HistoryService::class.java))
         }
+
+        /** The setting of [Leaving]. */
+        fun leavingChanged() = running?.watchLeaving()
 
         /** A 10-minute scan has more to tell: a short one that is running is dropped. */
         fun giveWay() = running?.giveWay()

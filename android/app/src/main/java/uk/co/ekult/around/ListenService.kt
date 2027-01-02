@@ -37,16 +37,17 @@ private const val CHANNEL = "listen"
 private const val LISTEN = "listen"
 private const val WALK = "walk"
 private const val STOP = "stop"
+private const val BY_ITSELF = "byItself"
 private const val SAVE_EVERY_MS = 60_000L
 private const val TICK_MS = 5_000L
 /** Longer than a tick and than a look whether the phone moves: if the app hangs, the phone still sleeps. */
 private const val AWAKE_MS = 90_000L
 
 /** A walk that goes on. [since] and [changed] are dates; [changed]: when it began to move or to rest. */
-data class Walking(val since: Long, val moving: Boolean, val changed: Long, val metres: Int)
+data class Walking(val since: Long, val moving: Boolean, val changed: Long, val metres: Int, val byItself: Boolean = false)
 
 /**
- * Keeps listening, also with the screen off: for 10 minutes, or for a whole walk. Only the user starts it, from the first page.
+ * Keeps listening, also with the screen off: for 10 minutes, or for a whole walk. The user starts it from the first page; a walk also begins by itself, if that is on ([Leaving]).
  *
  * A walk is one 10-minute scan after another while the phone moves. At rest this only waits for the sensor that wakes the phone
  * when it is carried away (as in Ping), and [HistoryService] scans as usual. The service stays meanwhile, or Android would not let
@@ -101,7 +102,7 @@ class ListenService : Service() {
         if (busy) return if (walking.value != null) START_STICKY else START_NOT_STICKY
         getSystemService(NotificationManager::class.java).cancel(LISTENED_ID)
         if (action == WALK) {
-            startWalk()
+            startWalk(intent?.getBooleanExtra(BY_ITSELF, false) == true)
             return START_STICKY
         }
         listenOnce()
@@ -133,7 +134,7 @@ class ListenService : Service() {
         val log = Recordings.openLog(this, at)
         val senses = Senses(this, Tee(log, Newest.now), start, motion = motion)
         val partScope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
-        senses.start(partScope)
+        senses.start()
         // On a walk the page that somebody may be looking at is not emptied.
         Scanner.startTape(at, start, log, senses.fixes, fresh = motion == null)
         Scanner.use(this, "service", true)
@@ -184,14 +185,14 @@ class ListenService : Service() {
 
     // The walk
 
-    private fun startWalk() {
+    private fun startWalk(byItself: Boolean) {
         val now = System.currentTimeMillis()
         val open = Walks.current(this)
         // Stopped by Android in the middle: it goes on, unless that was long ago.
         open?.takeIf { it.isForgotten(now) }?.let { Walks.put(this, it.copy(end = it.seen)) }
-        val walk = open?.takeIf { !it.isForgotten(now) } ?: Walk(now)
+        val walk = open?.takeIf { !it.isForgotten(now) } ?: Walk(now, byItself = byItself)
         update(walk)
-        walking.value = Walking(walk.at, true, now, walk.metres)
+        walking.value = Walking(walk.at, true, now, walk.metres, walk.byItself)
         Log.i(TAG, if (walk.at == now) "walk begins" else "walk goes on")
         walkJob = scope.launch {
             var why: String? = null
@@ -329,6 +330,8 @@ class ListenService : Service() {
         ending = true
         lock.acquire(AWAKE_MS)
         walkJob?.cancelAndJoin()
+        // Before it is known that the walk is over, or the next one could begin at once.
+        if (why == null || isBatteryLow()) Leaving.pause(this, true)
         walking.value = null
         restsAt = null
         endPart()
@@ -416,8 +419,8 @@ class ListenService : Service() {
             context.startForegroundService(Intent(context, ListenService::class.java).setAction(LISTEN))
         }
 
-        fun startWalk(context: Context) {
-            context.startForegroundService(Intent(context, ListenService::class.java).setAction(WALK))
+        fun startWalk(context: Context, byItself: Boolean = false) {
+            context.startForegroundService(Intent(context, ListenService::class.java).setAction(WALK).putExtra(BY_ITSELF, byItself))
         }
 
         /** A walk that Android cut off. Never fails: without permission it goes on when the app is opened. */

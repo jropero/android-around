@@ -150,6 +150,13 @@ object Scanner {
     }
 
     private var tape: Tape? = null
+        set(value) {
+            field = value
+            recording.value = value != null
+        }
+    private val recording = MutableStateFlow(false)
+    /** Whether a scan of any kind is being recorded: it reads all sensors itself, so nobody else should. */
+    val isTaping: StateFlow<Boolean> = recording
     /** The access point last written into [OpenTape] as the connected one, and where. */
     private var openOwn: Pair<Reel, String>? = null
     /** Time of the result last written of each access point, as the next file must not have it again. */

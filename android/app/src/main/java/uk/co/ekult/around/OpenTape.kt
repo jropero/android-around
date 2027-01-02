@@ -49,6 +49,9 @@ object OpenTape : Lines {
     /** Grows with each file that is complete. */
     val complete: StateFlow<Int> = count
 
+    /** Whether the app is on screen. */
+    val isOpen get() = folder != null
+
     /** Who measures: the screen, or a live page that may be there before it. */
     fun use(context: Context, who: String, on: Boolean) {
         if (on) users += who else users -= who

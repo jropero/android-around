@@ -359,6 +359,7 @@ private fun TodayTile(album: Album, days: List<Snap>, modifier: Modifier, onClic
 private fun WalkBand() {
     val context = LocalContext.current
     val walking by ListenService.walks.collectAsStateWithLifecycle()
+    val leaving by Leaving.on.collectAsStateWithLifecycle()
     // It works without notifications too, so the answer does not matter.
     val ask = rememberLauncherForActivityResult(RequestPermission()) { ListenService.startWalk(context) }
     val now = walking
@@ -379,7 +380,7 @@ private fun WalkBand() {
             Text(if (now == null) "going for a walk?" else if (now.moving) "listening to your walk" else "resting", color = ink, fontSize = 18.sp, lineHeight = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 when {
-                    now == null -> "It listens all the time while you move."
+                    now == null -> if (leaving) "Starts by itself when you leave your Wi-Fi." else "It listens all the time while you move."
                     now.moving -> "${longSpan(time - now.since)}, ${metresText(now.metres)}"
                     else -> "since ${clockText(now.changed)}; goes on when you move"
                 },

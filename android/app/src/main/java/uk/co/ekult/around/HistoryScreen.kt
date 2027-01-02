@@ -59,7 +59,7 @@ fun HistoryScreen(onOpen: (Snap) -> Unit) {
     Page {
         Title("history")
         MetroSwitch("a scan of 30 seconds every $SNAP_MINUTES minutes", on) { HistoryService.set(context, it) }
-        if (on) Needs() else Small("In the background, also with the screen off. It saves the Bluetooth devices, networks and mobile cells around you, and every 15 minutes your position. It stays on this phone until you remove the app.")
+        if (on) BackgroundNeeds() else Small("In the background, also with the screen off. It saves the Bluetooth devices, networks and mobile cells around you, and every 15 minutes your position. It stays on this phone until you remove the app.")
         val days = remember(all) { all.map { it.day }.distinct() }
         if (days.isEmpty()) {
             if (on) Body("The first scan takes half a minute.")
@@ -76,7 +76,7 @@ fun HistoryScreen(onOpen: (Snap) -> Unit) {
 /** What Android must allow so that no scans are missing. Nothing when all is well. */
 @SuppressLint("BatteryLife") // the user turned on something that runs every 5 minutes
 @Composable
-private fun Needs() {
+fun BackgroundNeeds() {
     val context = LocalContext.current
     var always by remember { mutableStateOf(isAlways(context)) }
     var free by remember { mutableStateOf(isFree(context)) }
@@ -93,7 +93,7 @@ private fun Needs() {
         }
     }
     if (!always) {
-        Body("After the phone restarts, it only goes on when you open Around.", warning = true)
+        Body("After the phone restarts, it only goes on when you open Around, and no walk starts by itself.", warning = true)
         SmallButton("Go on by itself: location \"all the time\"") { ask.launch(ACCESS_BACKGROUND_LOCATION) }
     }
 }

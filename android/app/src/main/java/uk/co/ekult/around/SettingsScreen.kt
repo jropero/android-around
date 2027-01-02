@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun SettingsScreen() {
     val context = LocalContext.current
+    LaunchedEffect(Unit) { Leaving.isOn(context) }
     var theme by remember { mutableStateOf(Theme.of(context)) }
     val hidden by Hide.on.collectAsStateWithLifecycle()
     Page {
@@ -38,6 +40,11 @@ fun SettingsScreen() {
             Heading("theme")
             Theme.entries.forEach { one -> RadioRow(one.label, one == theme) { theme = one; one.use(context) } }
         }
+        Heading("walks")
+        val leaving by Leaving.on.collectAsStateWithLifecycle()
+        MetroSwitch("start by itself without Wi-Fi", leaving) { Leaving.set(context, it) }
+        Small("When you leave home: after a minute without Wi-Fi, once the phone moves. It rests when you sit down, and ends 2 minutes after you are on Wi-Fi again. If you end it yourself, the next one starts only after the next Wi-Fi. It needs the history, and switches it on.")
+        if (leaving) BackgroundNeeds()
         Heading("showing it to others")
         MetroSwitch("hide names and addresses", hidden) { Hide.set(context, it) }
         Small("Numbers take their place: always the same for the same thing, until the app is closed.")

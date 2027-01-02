@@ -4,15 +4,9 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.hardware.GeomagneticField
 import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.location.GnssStatus
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -69,12 +63,13 @@ import kotlinx.coroutines.withContext
 
 /** 5 minutes, one a second. */
 private const val LONGEST = 300
+/** 15 times a second, so that the sky turns smoothly. */
+private const val TURN_US = 66_667
 
 /** Listens to the satellites and to how the phone is turned, while the page is on screen. */
 @SuppressLint("MissingPermission") // checked before the first page
-private class SkyMeter(context: Context) {
+private class SkyMeter(private val context: Context) : Reader {
     private val location = context.getSystemService(LocationManager::class.java)
-    private val sensors = context.getSystemService(SensorManager::class.java)
     private var declination = 0.0
     private var east = 0.0
     private var north = 0.0
@@ -102,41 +97,37 @@ private class SkyMeter(context: Context) {
         declination = GeomagneticField(at.latitude.toFloat(), at.longitude.toFloat(), at.altitude.toFloat(), System.currentTimeMillis()).declination.toDouble()
     }
 
-    private val onFix = LocationListener { at ->
-        OpenTape.fix(at.elapsedRealtimeNanos / 1_000_000, at)
-        fix = at
-        turnNorth(at)
+    override fun onFix(fix: Location) {
+        OpenTape.fix(fix.elapsedRealtimeNanos / 1_000_000, fix)
+        this.fix = fix
+        turnNorth(fix)
     }
 
-    private val onSky = object : GnssStatus.Callback() {
-        override fun onFirstFix(ttffMillis: Int) { found = ttffMillis }
-        override fun onSatelliteStatusChanged(status: GnssStatus) {
-            OpenTape.sky(SystemClock.elapsedRealtime(), status)
-            val now = (0 until status.satelliteCount).map {
-                Satellite(
-                    systemOf(status.getConstellationType(it)), status.getCn0DbHz(it).toDouble(), status.getElevationDegrees(it).toDouble(),
-                    status.getAzimuthDegrees(it).toDouble(), status.usedInFix(it), status.getSvid(it),
-                )
-            }.distinctBy { it.key }
-            sky = now
-            used = (used + now.count { it.used }.toDouble()).takeLast(LONGEST)
-        }
+    override fun onFirstFix(millis: Int) { found = millis }
+
+    override fun onSky(status: GnssStatus) {
+        OpenTape.sky(SystemClock.elapsedRealtime(), status)
+        val now = (0 until status.satelliteCount).map {
+            Satellite(
+                systemOf(status.getConstellationType(it)), status.getCn0DbHz(it).toDouble(), status.getElevationDegrees(it).toDouble(),
+                status.getAzimuthDegrees(it).toDouble(), status.usedInFix(it), status.getSvid(it),
+            )
+        }.distinctBy { it.key }
+        sky = now
+        used = (used + now.count { it.used }.toDouble()).takeLast(LONGEST)
     }
 
-    private val onTurn = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            val v = event.values
-            if (v.size < 4) return
-            OpenTape.line("r", event.timestamp / 1_000_000, *v.take(4).toTypedArray())
-            val new = aimOf(v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble())
-            val angle = Math.toRadians(new.heading + declination)
-            val part = if (aim == null) 1.0 else 0.2
-            east += (sin(angle) - east) * part
-            north += (cos(angle) - north) * part
-            height += (new.height - height) * part
-            aim = Aim((Math.toDegrees(kotlin.math.atan2(east, north)) + 360) % 360, height)
-        }
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    override fun onSensor(type: Int, at: Long, values: FloatArray) {
+        val v = values
+        if (v.size < 4) return
+        OpenTape.line("r", at, *v.take(4).toTypedArray())
+        val new = aimOf(v[0].toDouble(), v[1].toDouble(), v[2].toDouble(), v[3].toDouble())
+        val angle = Math.toRadians(new.heading + declination)
+        val part = if (aim == null) 1.0 else 0.2
+        east += (sin(angle) - east) * part
+        north += (cos(angle) - north) * part
+        height += (new.height - height) * part
+        aim = Aim((Math.toDegrees(kotlin.math.atan2(east, north)) + 360) % 360, height)
     }
 
     fun start() {
@@ -145,16 +136,10 @@ private class SkyMeter(context: Context) {
         found = null
         fix = null
         runCatching { location.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()?.let(::turnNorth)
-        runCatching { location.registerGnssStatusCallback(onSky, Handler(Looper.getMainLooper())) }
-        runCatching { location.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000, 0f, onFix, Looper.getMainLooper()) }
-        sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let { sensors.registerListener(onTurn, it, SensorManager.SENSOR_DELAY_UI) }
+        Meter.add(context, this, Wish(gps = true, sensors = mapOf(Sensor.TYPE_ROTATION_VECTOR to TURN_US)))
     }
 
-    fun stop() {
-        location.removeUpdates(onFix)
-        location.unregisterGnssStatusCallback(onSky)
-        sensors.unregisterListener(onTurn)
-    }
+    fun stop() = Meter.remove(context, this)
 }
 
 /** Measures while the page is on screen, and keeps the screen on. */

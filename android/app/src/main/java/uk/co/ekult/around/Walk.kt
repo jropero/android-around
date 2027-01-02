@@ -13,7 +13,7 @@ private const val REST_MS = 30_000L
  * [end]: null while it goes on.
  */
 @Serializable
-data class Walk(val at: Long, val parts: List<Long> = emptyList(), val metres: Int = 0, val seen: Long = at, val end: Long? = null) {
+data class Walk(val at: Long, val parts: List<Long> = emptyList(), val metres: Int = 0, val seen: Long = at, val end: Long? = null, /** Begun because the phone left its Wi-Fi ([Leaving]). */ val byItself: Boolean = false) {
     fun isForgotten(now: Long) = now - seen !in 0..WALK_ENDS_MS
 }
 

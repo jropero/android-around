@@ -67,7 +67,7 @@ fun LiveScreen(hidden: Boolean, onPage: (String) -> Unit) = Page {
             Scanner.live = lines
             try {
                 coroutineScope {
-                    meter.start(this)
+                    meter.start()
                     while (true) {
                         delay(LIVE_STEP_MS)
                         // Whole seconds, or each bar would change until it leaves.
