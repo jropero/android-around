@@ -262,35 +262,19 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
     val until by ListenService.until.collectAsStateWithLifecycle()
     val hidden by Hide.on.collectAsStateWithLifecycle()
     val walks by Walks.all.collectAsStateWithLifecycle()
-    val on by History.on.collectAsStateWithLifecycle()
     val days by History.all.collectAsStateWithLifecycle()
     val recent = remember(days) { Recent.lastTen(days, System.currentTimeMillis()) }
     Column(Modifier.safeDrawingPadding()) {
         LoadingDots(around.sights.isEmpty() || around.wifiAt == null)
         Column(
-            Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(GUTTER, 12.dp),
-            Arrangement.spacedBy(22.dp),
+            Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp),
+            Arrangement.spacedBy(8.dp),
         ) {
-            Title("around you now")
+            Title("around")
             around.problems.forEach { Body(it, warning = true) }
-            if (until == null) WalkBlock()
-            ListenBlock(kept, walks, recent, onPlay, { open(Pages.WALK + it.at) }, { onPlayLast(Recent.lastTen(days, System.currentTimeMillis())) }) { open(Pages.SCANS) }
             val album by Collection.album.collectAsStateWithLifecycle()
-            val last = album.hauls.lastOrNull()
-            val lastWalk = last?.let { walks.find { walk -> it.at in walk.parts } }
-            val fresh = last?.let { (lastWalk?.parts ?: listOf(it.at)).flatMap(album::newIn) }
-            OpenRow(
-                "collection: ${album.caught.size} of ${SPECIES.size}",
-                listOfNotNull(
-                    newsText(album)?.let { Say("by itself: $it", strong = true) },
-                    if (fresh == null) Say("a hunt for rare things: a walk starts it", quiet = true)
-                    else Say("new in the last ${if (lastWalk != null) "walk" else "scan"}: ${freshText(fresh)}"),
-                ),
-            ) { open(Pages.NEW) }
-            val today = remember(days) { days.count { it.day == LocalDate.now() } }
-            OpenRow("history", listOf(Say(if (on) "a short scan every $SNAP_MINUTES minutes, $today today" else "off: it can scan every $SNAP_MINUTES minutes by itself", quiet = !on))) { open(Pages.HISTORY) }
-            Found(around, open)
-            if (around.sights.isEmpty() && around.problems.isEmpty()) Body("Listening…")
+            ListenBlock { open(Pages.SCANS) }
+            HomeTiles(around, kept, walks, album, days, recent, until == null, onPlay, { onPlayLast(Recent.lastTen(days, System.currentTimeMillis())) }, open)
         }
         BarMenu(
             menu,
@@ -312,38 +296,21 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
     }
 }
 
-/** How long the 10 minutes still take, or what they found. Nothing before the first time. */
+/** How long a single scan of 10 minutes still takes. Nothing without one. */
 @Composable
-private fun ListenBlock(kept: List<Kept>, walks: List<Walk>, recent: List<Snap>, onPlay: (Kept) -> Unit, onWalk: (Walk) -> Unit, onPlayLast: () -> Unit, onOpen: () -> Unit) {
+private fun ListenBlock(onOpen: () -> Unit) {
     val context = LocalContext.current
     val until by ListenService.until.collectAsStateWithLifecycle()
-    val end = until
-    if (end != null) {
-        val left by produceState(end - SystemClock.elapsedRealtime(), end) {
-            while (true) {
-                value = end - SystemClock.elapsedRealtime()
-                delay(1_000)
-            }
+    val end = until ?: return
+    val left by produceState(end - SystemClock.elapsedRealtime(), end) {
+        while (true) {
+            value = end - SystemClock.elapsedRealtime()
+            delay(1_000)
         }
-        Body("Listening, ${span(left)} left. You can turn the screen off and put the phone away.")
-        SmallButton("Stop now, and see what it heard") {
-            ListenService.stop(context)
-            onOpen()
-        }
-        return
     }
-    kept.firstOrNull()?.let { last ->
-        val walk = walks.find { last.at in it.parts }
-        if (walk == null) OpenRow("play the last ${span(last.length)}", listOf(Say("${last.whenText}, ${last.devices} addresses"))) { onPlay(last) }
-        else OpenRow(if (walk.end == null) "this walk, until now" else "the last walk", listOf(Say("${walk.scans(kept).first().whenText}, ${metresText(walk.metres)}"))) { onWalk(walk) }
+    Body("Listening, ${span(left)} left. You can turn the screen off and put the phone away.")
+    SmallButton("Stop now, and see what it heard") {
+        ListenService.stop(context)
+        onOpen()
     }
-    if (recent.isNotEmpty()) {
-        val first = recent.first()
-        val last = recent.last()
-        OpenRow(
-            "play the last 10 minutes from the 5-minute scans",
-            listOf(Say("${recent.size} short scans, ${clockText(first.at)} to ${clockText(last.at + last.length)}")),
-        ) { onPlayLast() }
-    }
-    if (kept.isNotEmpty()) OpenRow("all scans: ${kept.size}", listOf(Say("each with what it heard in total", quiet = true))) { onOpen() }
 }

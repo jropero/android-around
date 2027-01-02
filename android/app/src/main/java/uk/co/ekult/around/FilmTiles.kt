@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-private val Group.color get() = when (this) {
+val Group.color get() = when (this) {
     Group.APPLE -> Metro.Cobalt
     Group.CARRIED -> Accent.VIOLET.color
     Group.FINDABLE -> Accent.BROWN.color

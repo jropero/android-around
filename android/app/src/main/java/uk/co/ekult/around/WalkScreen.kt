@@ -10,30 +10,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
-/** The switch on the first page, and what the walk does now. */
-@Composable
-fun WalkBlock() {
-    val context = LocalContext.current
-    val walking by ListenService.walks.collectAsStateWithLifecycle()
-    // It works without notifications too, so the answer does not matter.
-    val ask = rememberLauncherForActivityResult(RequestPermission()) { ListenService.startWalk(context) }
-    MetroSwitch("walk: listen all the time while you move", walking != null) { on ->
-        if (on) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else ListenService.stop(context)
-    }
-    val now = walking ?: return
-    val time by produceState(System.currentTimeMillis(), now.since) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(5_000)
-        }
-    }
-    if (now.moving) {
-        Body("Walking: ${longSpan(time - now.since)}, ${metresText(now.metres)}. You can turn the screen off.")
-    } else {
-        Body("Resting since ${clockText(now.changed)}. It goes on by itself when you move.")
-    }
-}
-
 /** One line of the list of all scans. */
 @Composable
 fun WalkRow(walk: Walk, scans: List<Kept>, onOpen: () -> Unit) = OpenRow(
