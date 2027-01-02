@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -185,3 +186,14 @@ fun <T> Few(list: List<T>, most: Int, row: @Composable (Int, T) -> Unit) {
 /** Instead of a page that is only about names. */
 @Composable
 fun HiddenNote() = Body("Names are hidden now. The menu of the first page shows them again.")
+
+/** A number that changes all the time, and what it is. Always of the same size, so that the page below does not move. */
+@Composable
+fun BigNumber(number: Int, color: Color, what: String, more: String, quiet: String) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+    Text("$number", Modifier.widthIn(min = 84.dp), color = color, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.Light, maxLines = 1)
+    Column(Modifier.weight(1f)) {
+        Text(what, fontSize = 20.sp, lineHeight = 25.sp, maxLines = 1)
+        Text(more, fontSize = 20.sp, lineHeight = 25.sp, maxLines = 1)
+        Text(quiet, color = Metro.Muted, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 1)
+    }
+}

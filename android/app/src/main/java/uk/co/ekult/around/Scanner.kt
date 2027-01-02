@@ -75,6 +75,8 @@ data class Around(
     val finds: List<Find> = emptyList(),
     /** What is not common, by the id of a sight: only where it is certain. */
     val rare: Map<String, Species> = emptyMap(),
+    /** The id of the sight that each address is in: another one for [Twins], and a number while names are hidden. */
+    val ids: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -194,6 +196,7 @@ object Scanner {
                 raw = recording.raw?.joined(twins)?.let { raw -> Raw(raw.levels.mapNotNull { (address, levels) -> ids[address]?.let { it to levels } }.toMap(), raw.pace) },
                 finds = finds,
                 rare = plain.indices.mapNotNull { i -> rareTypeOf(plain[i], names)?.let { sights[i].id to it } }.toMap(),
+                ids = ids + twins.mapNotNull { (gone, stays) -> ids[stays]?.let { gone to it } },
             )
         }
     }
@@ -257,14 +260,18 @@ object Scanner {
                 val hide = Hide.on.value
                 val problems = listOfNotNull(problemOf(context), bleProblem, wifi.problem)
                 state.value = withContext(Dispatchers.Default) {
-                    val plain = heard.joined(TwinBook.load(context).inScan(heard, CLOSE_NOW_DB)).map { sightOf(it, explain, names) }
+                    val twins = TwinBook.load(context).inScan(heard, CLOSE_NOW_DB)
+                    val plain = heard.joined(twins).map { sightOf(it, explain, names) }
                     val sights = if (hide) plain.map(disguise::of) else plain
+                    val shown = plain.indices.associate { plain[it].id to sights[it].id }
+                    val ids = heard.mapNotNull { one -> shown[twins[one.address] ?: one.address]?.let { one.address to it } }.toMap()
                     Around(
                         now, start,
                         sights,
                         if (hide) points.map(disguise::of) else points,
                         wifi.at, problems,
                         rare = plain.indices.mapNotNull { i -> rareTypes.of(plain[i])?.let { sights[i].id to it } }.toMap(),
+                        ids = ids,
                     )
                 }
                 delay(TICK_MS)
@@ -313,7 +320,7 @@ object Scanner {
             track.levels[step] = if (track.levels[step] == 0) result.rssi else maxOf(track.levels[step], result.rssi)
             if (it.tracks.size < MAX_TAPE) it.tracks[track.address] = track
         }
-        live?.line("b", now, track.address, "", result.rssi)
+        live?.line("b", now, track.address, "", result.rssi, result.scanRecord?.bytes.contentHashCode())
         track.connectable = track.connectable || result.isConnectable
         track.level += (result.rssi - track.level) * 0.3
         val advert = Advert(result.scanRecord?.bytes ?: return)

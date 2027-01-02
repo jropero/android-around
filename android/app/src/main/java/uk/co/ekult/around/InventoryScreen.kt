@@ -57,6 +57,8 @@ fun InventoryScreen(kept: List<Kept>, hidden: Boolean, onPage: (String) -> Unit)
     val context = LocalContext.current
     Title("what is recorded")
     OpenRow("right now", listOf(Say("the same, live: move the phone and see"))) { onPage(Pages.LIVE) }
+    OpenRow("satellites", listOf(Say("the sky above you, live: for outside"))) { onPage(Pages.SATELLITES) }
+    OpenRow("Bluetooth now", listOf(Say("who calls, what for, and how often"))) { onPage(Pages.TALK) }
     OpenRow("antennas", listOf(Say("which ones served your phone, and where", quiet = true))) { onPage(Pages.ANTENNAS) }
     OpenRow("records", listOf(Say("brightest, fastest, most magnetic…", quiet = true))) { onPage(Pages.RECORDS) }
     if (kept.isEmpty()) {
@@ -153,14 +155,14 @@ private fun ShareBar(shares: List<Pair<String, Int>>) {
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) { shares.forEachIndexed { i, (name, _) -> Legend(SHARES[i % SHARES.size].color, name) } }
 }
 
-private val SYSTEM_COLORS = listOf("GPS" to Accent.CYAN, "Galileo" to Accent.AMBER, "GLONASS" to Accent.MAGENTA, "BeiDou" to Accent.GREEN, "NavIC" to Accent.ORANGE, "QZSS" to Accent.VIOLET, "other" to Accent.STEEL)
+val SYSTEM_COLORS = listOf("GPS" to Accent.CYAN, "Galileo" to Accent.AMBER, "GLONASS" to Accent.MAGENTA, "BeiDou" to Accent.GREEN, "NavIC" to Accent.ORANGE, "QZSS" to Accent.VIOLET, "SBAS" to Accent.MAUVE, "other" to Accent.STEEL)
 
 /** The sky from below: north is up, the rim is the horizon, the middle is above the head. */
 @Composable
-fun SkyView(sky: List<Satellite>, now: Boolean = false) {
+private fun SkyView(sky: List<Satellite>) {
     val colors = SYSTEM_COLORS.toMap()
     val used = sky.count { it.used }
-    Small(if (used == 0) "The satellites that were in the sky. None could be used." else "${if (now) "The sky now" else "The sky when most were used"}. Full: used ($used). Ring: not used.")
+    Small(if (used == 0) "The satellites that were in the sky. None could be used." else "The sky when most were used. Full: used ($used). Ring: not used.")
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
         Canvas(Modifier.fillMaxWidth(0.9f).aspectRatio(1f).semantics { contentDescription = "$used of ${sky.size} satellites used" }) {
             val radius = size.minDimension / 2 - 8.dp.toPx()

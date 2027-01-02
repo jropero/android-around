@@ -182,7 +182,13 @@ private fun AllPages() {
             page == Pages.USE -> WifiScreen(around, usedFirst = true, onOpen = onRouter)
             page == Pages.SETTINGS -> SettingsScreen()
             page == Pages.RECORDED -> InventoryScreen(done, hidden, open)
-            page == Pages.LIVE -> LiveScreen(hidden)
+            page == Pages.LIVE -> LiveScreen(hidden, open)
+            page == Pages.TALK -> {
+                val moment = chosen?.takeIf { isMoment }?.let { TalkMoment(it.at, (step + 1) * STEP_MS) }
+                TalkScreen(if (moment == null) now else around, moment, onDevice)
+            }
+            page == Pages.SATELLITES -> SatellitesScreen(hidden) { open(Pages.SATELLITE + it) }
+            page.startsWith(Pages.SATELLITE) -> SatellitePage(about(Pages.SATELLITE), from, back)
             page == Pages.ANTENNAS -> AntennasScreen(hidden)
             page == Pages.RECORDS -> RecordsScreen(hidden, onScan, done)
             // One that is gone at the chosen moment: what the whole scan knows of it.
@@ -209,6 +215,7 @@ private fun AllPages() {
             )
             page == Pages.MOMENT -> MomentScreen(whole, around, chosen, step, at = if (lastKey != null) recent?.clock(Film.restAt(step)) else null) {
                 if (around.sights.isNotEmpty()) OpenRow("radar", listOf(Say("${around.sights.size} devices at this moment"))) { open(Pages.RADAR) }
+                if (around.sights.isNotEmpty() && chosen != null) OpenRow("Bluetooth then", listOf(Say("who called, what for, and how often"))) { open(Pages.TALK) }
                 Found(around, open)
             }
             page == Pages.REPORT -> ReportScreen(around, chosen, album, open)
@@ -221,7 +228,7 @@ private fun AllPages() {
             page.startsWith(Pages.SPECIES) -> speciesOf(about(Pages.SPECIES))?.let { SpeciesScreen(it, album, from, back, openIn) }
             page == Pages.DIARY -> DiaryScreen(album, days, { open(Pages.HISTORY) }, { open(Pages.SCAN + it) }, onType)
             page == Pages.MEDALS -> MedalsScreen(album, walks)
-            page == Pages.BUSY -> BusyScreen(album, done) { at, crowd -> path = path + (Pages.VIA + at) + "${Pages.STEP}$at ${crowd.step}" + Pages.RADAR }
+            page == Pages.BUSY -> BusyScreen(album, done) { at, crowd, next -> path = path + (Pages.VIA + at) + "${Pages.STEP}$at ${crowd.step}" + next }
             page == Pages.NAMES -> NamesScreen(now, { open(Pages.OPEN_WIFI) }, onNetwork)
             page == Pages.OPEN_WIFI -> OpenWifiScreen(now, onNetwork)
             page.startsWith(Pages.NETWORK) -> NamePage(about(Pages.NETWORK), now, from, back)
@@ -284,6 +291,7 @@ private fun Now(around: Around, kept: List<Kept>, onPlay: (Kept) -> Unit, onPlay
             menu,
             items = listOf(
                 (if (hidden) "show names" else "hide names, to show it to others") to { menu = false; Hide.set(context, !hidden) },
+                "satellites" to { menu = false; open(Pages.SATELLITES) },
                 "what is recorded" to { menu = false; open(Pages.RECORDED) },
                 "settings" to { menu = false; open(Pages.SETTINGS) },
             ),

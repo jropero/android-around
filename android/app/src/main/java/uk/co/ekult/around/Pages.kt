@@ -16,6 +16,10 @@ object Pages {
     const val ANTENNAS = "antennas"
     /** The same senses as in [RECORDED], of this moment. */
     const val LIVE = "right now"
+    const val SATELLITES = "satellites"
+    /** With its system and number. */
+    const val SATELLITE = "satellite "
+    const val TALK = "Bluetooth now"
     const val RECORDS = "records"
     const val DEVICE = "device "
     const val ROUTER = "router "
@@ -93,6 +97,7 @@ object Pages {
         page.startsWith(KIND) -> Kind.valueOf(page.removePrefix(KIND)).label
         page.startsWith(GROUP) -> Group.valueOf(page.removePrefix(GROUP)).label
         page.startsWith(SCAN) -> "the scan"
+        page.startsWith(SATELLITE) -> page.removePrefix(SATELLITE)
         page.startsWith(WALK) -> "the walk"
         page.startsWith(LAST) -> "last 10 minutes"
         page.startsWith(FIND) -> speciesOf(page.removePrefix(FIND))?.name.orEmpty()

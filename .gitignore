@@ -24,6 +24,7 @@ keystore.properties
 android/app/src/main/assets/companies.txt
 android/app/src/main/assets/services.txt
 android/app/src/main/assets/oui.txt
+android/app/src/main/assets/satellites.txt
 
 # What the phone recorded: names and addresses of other people's things
 recording*/

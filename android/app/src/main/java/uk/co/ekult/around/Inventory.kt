@@ -25,7 +25,7 @@ class Trace(
 )
 
 /** [height]: 0 at the horizon, 90 above the head; [direction]: from north, clockwise; [strength]: 0 if it was not heard. */
-data class Satellite(val system: String, val strength: Double, val height: Double, val direction: Double, val used: Boolean)
+data class Satellite(val system: String, val strength: Double, val height: Double, val direction: Double, val used: Boolean, /** Its number in its system. */ val number: Int = 0)
 
 /** Everything a [RawLog] records, by the letter of its lines. [use]: where the app shows it, or null if no page does yet. */
 enum class Sense(val letter: Char, val label: String, val about: String, val use: String?, val measure: String = "", val unit: String = "", val floor: Double = 0.0, val late: Boolean = false) {
@@ -50,7 +50,7 @@ enum class Sense(val letter: Char, val label: String, val about: String, val use
 
 /** From an s line of a raw log. */
 fun skyOf(line: String): List<Satellite> = line.split('\t').drop(2).map { it.split(':') }.filter { it.size >= 6 }
-    .map { Satellite(SYSTEMS[it[0]] ?: "other", it[2].toDoubleOrNull() ?: 0.0, it[3].toDoubleOrNull() ?: 0.0, it[4].toDoubleOrNull() ?: 0.0, it[5] == "1") }
+    .map { Satellite(SYSTEMS[it[0]] ?: "other", it[2].toDoubleOrNull() ?: 0.0, it[3].toDoubleOrNull() ?: 0.0, it[4].toDoubleOrNull() ?: 0.0, it[5] == "1", it[1].toIntOrNull() ?: 0) }
 
 private fun median(all: List<Double>): Double? = all.sorted().getOrNull(all.size / 2)
 fun amountOf(value: Double) = if (abs(value) < 10 && value != 0.0) "%.1f".format(Locale.UK, value).removeSuffix(".0") else countText(value.roundToInt())
@@ -59,7 +59,9 @@ fun amountOf(value: Double) = if (abs(value) < 10 && value != 0.0) "%.1f".format
 fun Trace.stepText(step: Int): String =
     "${span(step * STEP_MS)}: ${amountOf(steps[step] ?: 0.0)} ${sense.unit.ifEmpty { sense.measure }}"
 
-private val SYSTEMS = mapOf("1" to "GPS", "3" to "GLONASS", "4" to "QZSS", "5" to "BeiDou", "6" to "Galileo", "7" to "NavIC")
+private val SYSTEMS = mapOf("1" to "GPS", "2" to "SBAS", "3" to "GLONASS", "4" to "QZSS", "5" to "BeiDou", "6" to "Galileo", "7" to "NavIC")
+/** By the number that Android gives to each system. */
+fun systemOf(number: Int) = SYSTEMS["$number"] ?: "other"
 private const val RAW_LINES = 3
 private const val DARK = 1.0
 /** Less than this is a phone that lies still, or nearly. */

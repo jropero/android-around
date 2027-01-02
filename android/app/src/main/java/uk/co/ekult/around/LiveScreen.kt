@@ -53,7 +53,7 @@ private val Sense.usual get() = when (this) {
 
 /** Every sense of this moment, and its last minute. It measures only while it is on screen, and saves nothing. */
 @Composable
-fun LiveScreen(hidden: Boolean) = Page {
+fun LiveScreen(hidden: Boolean, onPage: (String) -> Unit) = Page {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var senses by remember { mutableStateOf<List<Live>>(emptyList()) }
@@ -86,7 +86,7 @@ fun LiveScreen(hidden: Boolean) = Page {
     // What answers at once to a hand comes first.
     ORDER.mapNotNull { sense -> senses.find { it.sense == sense } }.forEach { one ->
         val name = one.sense.name
-        key(name) { LiveBlock(one, open == name, hidden) { open = if (open == name) null else name } }
+        key(name) { LiveBlock(one, open == name, hidden, onPage) { open = if (open == name) null else name } }
     }
 }
 
@@ -107,7 +107,7 @@ private val TRY = mapOf(
 )
 
 @Composable
-private fun LiveBlock(one: Live, open: Boolean, hidden: Boolean, onTap: () -> Unit) = OpenBlock(open) {
+private fun LiveBlock(one: Live, open: Boolean, hidden: Boolean, onPage: (String) -> Unit, onTap: () -> Unit) = OpenBlock(open) {
     val sense = one.sense
     val pose = if (sense == Sense.TILT) one.line?.let(::poseOf) else null
     Column(Modifier.fillMaxWidth().tap(label = if (open) "close" else "explain", onClick = onTap), Arrangement.spacedBy(6.dp)) {
@@ -138,7 +138,8 @@ private fun LiveBlock(one: Live, open: Boolean, hidden: Boolean, onTap: () -> Un
     }
     if (open) Column(Modifier.padding(top = 14.dp), Arrangement.spacedBy(14.dp)) {
         TRY[sense]?.let { Small(it, Metro.Strong) }
-        if (sense == Sense.SKY) one.line?.let { SkyView(skyOf(it), now = true) }
+        if (sense == Sense.SKY) SmallButton("Open the sky, which turns with you") { onPage(Pages.SATELLITES) }
+        if (sense == Sense.BLUETOOTH) SmallButton("See who calls, and what for") { onPage(Pages.TALK) }
         Small(sense.about, Metro.Ink)
         one.line?.takeIf { !hidden }?.let { line ->
             Small("The newest line, as a scan would write it:")

@@ -40,7 +40,7 @@ fun BusyRow(album: Album, onClick: () -> Unit) {
 
 /** The fullest moment of each scan, the fullest scan first. [kept]: those whose radar can still be shown. */
 @Composable
-fun BusyScreen(album: Album, kept: List<Kept>, onRadar: (Long, Crowd) -> Unit) = Page {
+fun BusyScreen(album: Album, kept: List<Kept>, onOpen: (Long, Crowd, String) -> Unit) = Page {
     val hidden by Hide.on.collectAsStateWithLifecycle()
     val busiest = album.busiest
     val there = remember(kept) { kept.mapTo(HashSet()) { it.at } }
@@ -50,9 +50,10 @@ fun BusyScreen(album: Album, kept: List<Kept>, onRadar: (Long, Crowd) -> Unit) =
     Small("Devices heard within 30 s, the fullest moment of each scan. Tap one for its radar.")
     Tile(
         "the busiest of all", "${best.crowd!!.devices} devices",
-        Modifier.fillMaxWidth().tap(enabled = best.at in there, label = "open the radar") { onRadar(best.at, best.crowd) },
+        Modifier.fillMaxWidth().tap(enabled = best.at in there, label = "open the radar") { onOpen(best.at, best.crowd, Pages.RADAR) },
         large = true, detail = momentText(best),
     )
+    if (best.at in there) SmallButton("Hear them all: who called what") { onOpen(best.at, best.crowd, Pages.TALK) }
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp)) {
         Dot.entries.filter { it != Dot.OWN }.forEach { dot ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -64,7 +65,7 @@ fun BusyScreen(album: Album, kept: List<Kept>, onRadar: (Long, Crowd) -> Unit) =
     val grown = remember { Animatable(0f) }
     LaunchedEffect(Unit) { grown.animateTo(1f, tween(GROW_MS)) }
     Few(busiest, FIRST) { i, haul ->
-        BusyLine(i + 1, haul, best.crowd.devices, haul.at in there, { grown.value }) { onRadar(haul.at, haul.crowd!!) }
+        BusyLine(i + 1, haul, best.crowd.devices, haul.at in there, { grown.value }) { onOpen(haul.at, haul.crowd!!, Pages.RADAR) }
     }
     Heading("where")
     val marks = remember(busiest) { busiest.take(FIRST).mapIndexedNotNull { i, haul -> haul.crowd?.place?.let { Mark(haul.at, "${i + 1}", it) } } }
