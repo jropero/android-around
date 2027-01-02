@@ -48,15 +48,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 private const val MOVE_MS = 240
+/** From more than so many on, the dots of the street are smaller. */
+private const val PACKED = 150
 
-/** [sector]: where the dots of this kind are on the street. They keep it, however many they are, so that nothing turns around. */
-private enum class Dot(val label: String, val kinds: Set<Kind>, val sector: Sector) {
-    TAGS("tags", setOf(Kind.LOST, Kind.FINDABLE), Sector(0.66, 0.16)),
-    PEOPLE("carried", setOf(Kind.APPLE, Kind.PHONE, Kind.AUDIO, Kind.WEARABLE), Sector(0.83, 0.36)),
-    FIXED("things", setOf(Kind.DRONE, Kind.COMPUTER, Kind.SCREEN, Kind.HOME, Kind.BEACON, Kind.INPUT, Kind.MACHINE), Sector(0.20, 0.18)),
-    REST("unknown", setOf(Kind.MAKER, Kind.SILENT), Sector(0.39, 0.26)),
+private enum class Dot(val label: String, val kinds: Set<Kind>) {
+    TAGS("tags", setOf(Kind.LOST, Kind.FINDABLE)),
+    PEOPLE("carried", setOf(Kind.APPLE, Kind.PHONE, Kind.AUDIO, Kind.WEARABLE)),
+    FIXED("things", setOf(Kind.DRONE, Kind.COMPUTER, Kind.SCREEN, Kind.HOME, Kind.BEACON, Kind.INPUT, Kind.MACHINE)),
+    REST("unknown", setOf(Kind.MAKER, Kind.SILENT)),
     /** No Bluetooth: the boxes of the Wi-Fi network in use, as squares. */
-    OWN("my network", emptySet(), Sector());
+    OWN("my network", emptySet());
 
     val color get() = when (this) {
         TAGS -> Metro.Amber
@@ -163,6 +164,7 @@ private fun Radar(
     val tiny = style.copy(fontSize = 11.sp, color = Metro.Muted)
     val spread = remember(street) { Spread() }
     val last = remember { arrayOf<Move?>(null) }
+    val parts = remember(street) { arrayOf<List<Sector>?>(null) }
     val zoomed = remember(street, only) { arrayOf<Zoom?>(null) }
     val seen = remember(shown, street) { if (street) shown else nearest(shown) }
     val zoom = remember(seen, boxes, street, only) {
@@ -188,10 +190,12 @@ private fun Radar(
             when {
                 grade >= Grade.RARE -> 10f
                 grade == Grade.UNCOMMON -> 8f
-                street -> usual * (1.3f - 0.85f * farness(sight.level))
+                street -> usual * (1.3f - 0.85f * farness(sight.level)) * (if (seen.size > 2 * PACKED) 0.65f else if (seen.size > PACKED) 0.8f else 1f)
                 else -> usual
             }.dp.toPx()
         }
+        /** With its ring. */
+        fun spaceOf(sight: Sight) = halfOf(sight) + with(density) { (if (gradeOf(sight) >= Grade.RARE) 6 else if (gradeOf(sight) > Grade.COMMON) 3 else 0).dp.toPx() }
         fun lightOf(sight: Sight) = if (!street || gradeOf(sight) > Grade.COMMON) 1f else 1.15f - 0.65f * farness(sight.level)
         val boxHalf = with(density) { 8.dp.toPx() }
         // At the lower right of each circle, on its line.
@@ -204,6 +208,13 @@ private fun Radar(
         }
         val move = remember(seen, squares, zoom, street, around.rare, side, density) {
             val close = if (street) nearest(seen, NAMED).mapTo(HashSet()) { it.id } else null
+            val groups = Dot.entries.filter { it != Dot.OWN }
+            val sectors = if (street && only == null) {
+                val counts = seen.groupingBy(Dot::of).eachCount()
+                sectorsFor(groups.map { counts[it] ?: 0 }, parts[0]).also { parts[0] = it }
+            } else {
+                null
+            }
             val marks = squares.map {
                 val words = measurer.measure(cut(nameOf(it)), style, maxLines = 1).size
                 Blip(it.mark, zoom.partOf(it.nearest.level), boxHalf, words.width.toFloat(), 3, height = words.height.toFloat())
@@ -214,9 +225,9 @@ private fun Radar(
                     (close == null || sight.id in close || grade > Grade.COMMON || sight.meaning.airTag)
                 val words = if (says) measurer.measure(radarNameOf(sight, around.rare[sight.id]), styleOf(sight), maxLines = 1).size else null
                 Blip(
-                    sight.id, zoom.partOf(sight.level), halfOf(sight), words?.width?.toFloat() ?: 0f,
+                    sight.id, zoom.partOf(sight.level), spaceOf(sight), words?.width?.toFloat() ?: 0f,
                     first = if (grade >= Grade.RARE) 4 else if (grade == Grade.UNCOMMON || sight.meaning.airTag) 2 else if (sight.name != null) 1 else 0,
-                    sector = if (street && only == null) Dot.of(sight).sector else Sector(), height = words?.height?.toFloat() ?: 0f,
+                    sector = sectors?.get(groups.indexOf(Dot.of(sight))) ?: Sector(), height = words?.height?.toFloat() ?: 0f,
                 )
             }
             Move(last[0]?.now.orEmpty().associateBy { it.id }, seen, last[0]?.to.orEmpty(), spread.place(marks, side, scale.map { it.second })).also { last[0] = it }

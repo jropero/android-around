@@ -1,6 +1,7 @@
 package uk.co.ekult.around
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -58,6 +59,21 @@ internal fun nearest(sights: List<Sight>, count: Int = NEAR) = sights.sortedWith
 /** A part of the circle, in turns. */
 internal class Sector(val from: Double = 0.0, val size: Double = 1.0)
 
+/**
+ * Each group gets as much of the circle as it has marks, but never less than a tenth. What was given [before] stays until it is
+ * clearly wrong, or everything would turn a little each second.
+ */
+internal fun sectorsFor(counts: List<Int>, before: List<Sector>?): List<Sector> {
+    val least = 0.1
+    val shares = counts.map { least + (1 - least * counts.size) * it / maxOf(1, counts.sum()) }
+    if (before != null && before.size == shares.size && shares.indices.all { abs(shares[it] - before[it].size - GAP) < 0.07 }) return before
+    var from = 0.6
+    return shares.map { share -> Sector(from, share - GAP).also { from += share } }
+}
+
+/** Between two groups. */
+private const val GAP = 0.02
+
 /** Always the same for one device, as long as there is room: the real direction is not known. In turns. */
 private fun turnOf(id: String) = ((id.hashCode() * -0x61c88647) ushr 8) / (1 shl 24).toDouble()
 
@@ -73,7 +89,7 @@ internal class Area(val left: Float, val top: Float, val right: Float, val botto
 
 /**
  * Gives each mark of the radar a place of its own. Only the direction is chosen, as it means nothing:
- * the way to the middle always tells the signal. Marks stay where they were if they can.
+ * the way to the middle always tells the signal, but for [SHIFT] where it is full: less than a signal changes by itself. Marks stay where they were if they can.
  * When there is no room left for all names, those with the highest [Blip.first] and the nearest have theirs.
  */
 internal class Spread {
@@ -86,17 +102,19 @@ internal class Spread {
         val places = LinkedHashMap<String, BlipAt>()
         val xs = FloatArray(marks.size)
         val ys = FloatArray(marks.size)
+        val halves = FloatArray(marks.size)
         val dots = ArrayList<Area>()
         val names = ArrayList(taken)
         for (mark in marks.sortedWith(compareBy({ it.width == 0f }, { -it.first }, { it.id !in named }, { it.part }, { it.id }))) {
             // Where it begins, as a part of its sector.
             val start = turns[mark.id] ?: turnOf(mark.id)
-            val reach = mark.part * side / 2 * REACH
-            val enough = mark.half * 2.6f
+            // Between its edge and that of any other.
+            val enough = mark.half * 0.4f
             var best = BlipAt(side / 2, side / 2, 0f, 0f, false)
             var bestTurn = start
             var bestRoom = Float.NEGATIVE_INFINITY
-            for (i in 0 until TRIES) {
+            search@ for (shift in SHIFTS) for (i in 0 until TRIES) {
+                val reach = (mark.part + shift).coerceIn(0.05f, 1f) * side / 2 * REACH
                 // To both sides in turn, so that it moves as little as possible.
                 val turn = (start + (if (i % 2 == 0) i / 2 else -(i + 1) / 2) / TRIES.toDouble()).mod(1.0)
                 val angle = (mark.sector.from + turn * mark.sector.size) * 2 * PI
@@ -105,29 +123,33 @@ internal class Spread {
                 val dot = Area(x - mark.half, y - mark.half, x + mark.half, y + mark.half)
                 val left = (x - mark.width / 2).coerceIn(0f, maxOf(0f, side - mark.width))
                 val top = (y + mark.half).coerceAtMost(side - mark.height)
-                if (mark.width > 0) {
+                if (mark.width > 0 && shift == 0f) {
                     val name = Area(left, top, left + mark.width, top + mark.height)
                     if (dots.none { it.meets(dot) || it.meets(name) } && names.none { it.meets(dot) || it.meets(name) }) {
                         best = BlipAt(x, y, left, top, true)
                         bestTurn = turn
-                        break
+                        break@search
                     }
                 }
                 // Without its name: away from the other dots, and rather not on a name.
                 var room = enough
-                for (k in 0 until places.size) room = minOf(room, hypot(xs[k] - x, ys[k] - y))
-                if (names.any { it.meets(dot) }) room -= enough / 2
+                for (k in 0 until places.size) {
+                    room = minOf(room, hypot(xs[k] - x, ys[k] - y) - halves[k] - mark.half)
+                    if (room <= bestRoom) break
+                }
+                if (room > bestRoom && names.any { it.meets(dot) }) room -= enough
                 if (room > bestRoom + 0.5f) {
                     bestRoom = room
                     best = BlipAt(x, y, left, top, false)
                     bestTurn = turn
                 }
                 // It cannot get better: with hundreds of dots this saves most of the work.
-                if (mark.width == 0f && room >= enough) break
+                if ((mark.width == 0f || shift != 0f) && room >= enough) break@search
             }
             turns[mark.id] = bestTurn
             xs[places.size] = best.x
             ys[places.size] = best.y
+            halves[places.size] = mark.half
             places[mark.id] = best
             dots += Area(best.x - mark.half, best.y - mark.half, best.x + mark.half, best.y + mark.half)
             if (best.named) names += Area(best.left, best.top, best.left + mark.width, best.top + mark.height)
@@ -140,5 +162,8 @@ internal class Spread {
         /** The outer circle, as a part of half the side. */
         const val REACH = 0.94f
         private const val TRIES = 72
+        /** As a part of the way out: about 1 dB. */
+        const val SHIFT = 0.03f
+        private val SHIFTS = floatArrayOf(0f, 0.015f, -0.015f, SHIFT, -SHIFT)
     }
 }

@@ -64,6 +64,41 @@ class SpreadTest {
     }
 
     @Test
+    fun `on a full street no dot touches another`() {
+        // As in a real moment of 2027-01-01: four groups, most of them weak, some of them large with a ring.
+        val counts = listOf(41, 73, 99, 74)
+        val sectors = sectorsFor(counts, null)
+        val levels = listOf(-72, -76, -80, -84, -86, -88, -90, -91, -92, -93, -94, -95, -96, -97, -98, -100)
+        val marks = counts.flatMapIndexed { g, n ->
+            List(n) { i ->
+                val level = levels[(i * 7 + g) % levels.size]
+                val large = i % 20 == 0
+                Blip("$g device $i", farness(level), if (large) 27f else 15f * (1.3f - 0.85f * farness(level)) * 0.8f, if (large) 130f else 0f, if (large) 2 else 0, sectors[g], 36f)
+            }
+        }
+        val places = Spread().place(marks, side)
+        val touching = marks.indices.sumOf { a ->
+            (0 until a).count { b ->
+                val (p, q) = places.getValue(marks[a].id) to places.getValue(marks[b].id)
+                hypot(p.x - q.x, p.y - q.y) < marks[a].half + marks[b].half
+            }
+        }
+        assertEquals(0, touching)
+        for (mark in marks) places.getValue(mark.id).let { at ->
+            assertEquals(mark.part * side / 2 * Spread.REACH, hypot(at.x - side / 2, at.y - side / 2), Spread.SHIFT * side / 2 + 0.5f)
+        }
+    }
+
+    @Test
+    fun `a group gets room by its size, and keeps it while little changes`() {
+        val one = sectorsFor(listOf(10, 100, 50, 40), null)
+        assertTrue(one[1].size > one[2].size && one[0].size > 0.07)
+        assertEquals(0.92, one.sumOf { it.size }, 0.001)
+        assertSame(one, sectorsFor(listOf(12, 95, 55, 40), one))
+        assertTrue(one !== sectorsFor(listOf(10, 20, 50, 140), one))
+    }
+
+    @Test
     fun `each stays in its sector`() {
         val marks = List(300) { Blip("device $it", farness(-75 - it % 25), 5f, 0f, sector = Sector(0.0, 0.25), height = 40f) }
         // The first quarter: to the right and below the middle.
